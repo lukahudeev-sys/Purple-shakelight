@@ -1,10 +1,10 @@
---[[ Block Placer — FINAL VERSION (1 картинка на грань)
-     ПКМ ставит, ЛКМ убирает, R меняет блок.
-     Поддержка телефона, анимация в руке, иконка в инвентаре.
+--[[ Block Placer (Добавлена глина - 17 видов)
 ]]
 
 local Players = game:GetService("Players")
 local UIS     = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local SoundService = game:GetService("SoundService")
 
 local LP = Players.LocalPlayer
 if not LP.Character then LP.CharacterAdded:Wait() end
@@ -14,187 +14,257 @@ local playerGui = LP:WaitForChild("PlayerGui")
 
 local IS_MOBILE = UIS.TouchEnabled and not UIS.KeyboardEnabled
 
-local TOOL_ID = 140620012279196
+local ANIM_IDLE = "10479585177"
+local ANIM_OPEN = "10482563149"
 
--- ┌──────────────────────────────────────────────────────────┐
--- │  ТЕКСТУРЫ БЛОКОВ (те, что заработали)                     │
+local URL_STONE = "https://raw.githubusercontent.com/lukahudeev-sys/Purple-shakelight/main/sounds/u_scysdwddsp-stone-effect-254998.mp3"
+local URL_DOOR_OPEN = "https://raw.githubusercontent.com/lukahudeev-sys/Purple-shakelight/main/sounds/Door_open.ogg"
+local URL_DOOR_CLOSE = "https://raw.githubusercontent.com/lukahudeev-sys/Purple-shakelight/main/sounds/Door_close.ogg"
+
 local BLOCKS = {
-    { name = "Diamond Block", texture = 5012801290, color = Color3.fromRGB(90, 220, 255) },
-    { name = "Command Block", texture = 101892211863547, fallback = 168673770, color = Color3.fromRGB(220, 140, 60) },
-}
--- └──────────────────────────────────────────────────────────┘
+    -- Базовые блоки
+    { name = "Diamond", texture = 5012801290, color = Color3.fromRGB(90, 220, 255), size = Vector3.new(4, 4, 4) },
+    { name = "Command", texture = 101892211863547, fallback = 168673770, color = Color3.fromRGB(220, 140, 60), size = Vector3.new(4, 4, 4) },
+    { name = "Diamond Ore", texture = 129336064, color = Color3.fromRGB(150, 150, 150), size = Vector3.new(4, 4, 4) },
+    
+    -- Стекло
+    { name = "Black Glass", texture = 152239155, modelId = 125006904442839, color = Color3.fromRGB(30, 30, 30), size = Vector3.new(4, 4, 4) },
+    { name = "Blue Glass", texture = 152239165, modelId = 108384072151479, color = Color3.fromRGB(50, 100, 200), size = Vector3.new(4, 4, 4) },
+    { name = "Brown Glass", texture = 152239176, modelId = 95167097372474, color = Color3.fromRGB(150, 100, 50), size = Vector3.new(4, 4, 4) },
+    { name = "Cyan Glass", texture = 152239189, modelId = 140263603784618, color = Color3.fromRGB(0, 255, 255), size = Vector3.new(4, 4, 4) },
+    { name = "Gray Glass", texture = 152239196, modelId = 139965124426912, color = Color3.fromRGB(100, 100, 100), size = Vector3.new(4, 4, 4) },
+    { name = "Green Glass", texture = 152239209, modelId = 122619942086627, color = Color3.fromRGB(0, 150, 0), size = Vector3.new(4, 4, 4) },
+    { name = "Lt Blue Glass", texture = 152239216, modelId = 97415808573097, color = Color3.fromRGB(100, 150, 255), size = Vector3.new(4, 4, 4) },
+    { name = "Lt Gray Glass", texture = 152239518, modelId = 98945618401703, color = Color3.fromRGB(180, 180, 180), size = Vector3.new(4, 4, 4) },
+    { name = "Lime Glass", texture = 152239222, modelId = 72182555351500, color = Color3.fromRGB(150, 255, 0), size = Vector3.new(4, 4, 4) },
+    { name = "Magenta Glass", texture = 152239434, modelId = 74792053483026, color = Color3.fromRGB(255, 0, 255), size = Vector3.new(4, 4, 4) },
+    { name = "Orange Glass", texture = 152239454, modelId = 116675682925268, color = Color3.fromRGB(255, 150, 0), size = Vector3.new(4, 4, 4) },
+    { name = "Pink Glass", texture = 152239468, modelId = 81057593995874, color = Color3.fromRGB(255, 150, 150), size = Vector3.new(4, 4, 4) },
+    { name = "Purple Glass", texture = 152239483, modelId = 121158048693381, color = Color3.fromRGB(150, 0, 150), size = Vector3.new(4, 4, 4) },
+    { name = "Red Glass", texture = 152239502, modelId = 134164749927338, color = Color3.fromRGB(255, 0, 0), size = Vector3.new(4, 4, 4) },
+    { name = "White Glass", texture = 152239540, modelId = 126091348794813, color = Color3.fromRGB(255, 255, 255), size = Vector3.new(4, 4, 4) },
+    { name = "Yellow Glass", texture = 152239550, modelId = 112595348465853, color = Color3.fromRGB(255, 255, 0), size = Vector3.new(4, 4, 4) },
 
-local SIZE         = 4
+    -- Глина (Clay)
+    { name = "Clay", texture = 62967586, modelId = 121962566652725, color = Color3.fromRGB(160, 160, 160), size = Vector3.new(4, 4, 4) },
+    { name = "Black Clay", texture = 152239733, modelId = 75445730565778, color = Color3.fromRGB(30, 30, 30), size = Vector3.new(4, 4, 4) },
+    { name = "Blue Clay", texture = 152239745, modelId = 112954847289131, color = Color3.fromRGB(50, 100, 200), size = Vector3.new(4, 4, 4) },
+    { name = "Brown Clay", texture = 152239763, modelId = 135037936370311, color = Color3.fromRGB(150, 100, 50), size = Vector3.new(4, 4, 4) },
+    { name = "Cyan Clay", texture = 152239781, modelId = 136806948529935, color = Color3.fromRGB(0, 255, 255), size = Vector3.new(4, 4, 4) },
+    { name = "Gray Clay", texture = 152239794, modelId = 127900736829351, color = Color3.fromRGB(100, 100, 100), size = Vector3.new(4, 4, 4) },
+    { name = "Green Clay", texture = 152240127, modelId = 138722524309912, color = Color3.fromRGB(0, 150, 0), size = Vector3.new(4, 4, 4) },
+    { name = "Lt Blue Clay", texture = 152239803, modelId = 118465314738466, color = Color3.fromRGB(100, 150, 255), size = Vector3.new(4, 4, 4) },
+    { name = "Lt Gray Clay", texture = 152240064, modelId = 88247527496304, color = Color3.fromRGB(180, 180, 180), size = Vector3.new(4, 4, 4) },
+    { name = "Lime Clay", texture = 152239826, modelId = 102323877281273, color = Color3.fromRGB(150, 255, 0), size = Vector3.new(4, 4, 4) },
+    { name = "Magenta Clay", texture = 152239995, modelId = 138607186772630, color = Color3.fromRGB(255, 0, 255), size = Vector3.new(4, 4, 4) },
+    { name = "Orange Clay", texture = 152240013, modelId = 113042552892524, color = Color3.fromRGB(255, 150, 0), size = Vector3.new(4, 4, 4) },
+    { name = "Pink Clay", texture = 152239718, modelId = 135322407212069, color = Color3.fromRGB(255, 150, 150), size = Vector3.new(4, 4, 4) },
+    { name = "Purple Clay", texture = 152240025, modelId = 76062436770395, color = Color3.fromRGB(150, 0, 150), size = Vector3.new(4, 4, 4) },
+    { name = "Red Clay", texture = 152240048, modelId = 97700638164045, color = Color3.fromRGB(255, 0, 0), size = Vector3.new(4, 4, 4) },
+    { name = "White Clay", texture = 152240077, modelId = 90737894636974, color = Color3.fromRGB(255, 255, 255), size = Vector3.new(4, 4, 4) },
+    { name = "Yellow Clay", texture = 152240097, modelId = 105751340231590, color = Color3.fromRGB(255, 255, 0), size = Vector3.new(4, 4, 4) },
+
+    -- Дверь
+    { 
+        name = "Door", modelId = 89196013608828, color = Color3.fromRGB(150, 100, 50), size = Vector3.new(1.4, 3, 0.5), isDoor = true,
+        faceTextures = { [Enum.NormalId.Front] = 73760055, [Enum.NormalId.Back] = 73760055, [Enum.NormalId.Left] = 73760190, [Enum.NormalId.Right] = 73760190, [Enum.NormalId.Top] = 73760190, [Enum.NormalId.Bottom] = 73760190 }
+    },
+}
+
+local GRID_SIZE    = 4
 local MAX_DISTANCE = 30
 local MAX_BLOCKS   = 300
 
 local placed  = {}
 local current = 1
+local loadedModels = {}
+local trackIdle, trackOpen
+local stoneSoundAsset, doorOpenAsset, doorCloseAsset
 
 local function snap(v)
-    return math.floor(v / SIZE + 0.5) * SIZE
+    return math.floor(v / GRID_SIZE + 0.5) * GRID_SIZE
 end
 
 -- ══════════════════════════════════════════════════
---  Загрузка Tool
+--  1. ВЫДАЧА
 -- ══════════════════════════════════════════════════
-local function safeGet(id, timeout)
-    timeout = timeout or 5
+local toolBlocks = Instance.new("Tool")
+toolBlocks.Name = "Block Placer"
+toolBlocks.RequiresHandle = true
+toolBlocks.CanBeDropped = false
+
+local handle = Instance.new("Part")
+handle.Name = "Handle"; handle.Size = Vector3.new(1.2, 1.2, 1.2); handle.Color = BLOCKS[1].color
+handle.Massless = true; handle.CanCollide = false; handle.Transparency = 1; handle.Parent = toolBlocks
+
+for _, c in ipairs({backpack, LP.Character}) do
+    if c then for _, item in ipairs(c:GetChildren()) do if item:IsA("Tool") and item.Name == "Block Placer" then item:Destroy() end end end
+end
+toolBlocks.Parent = backpack
+
+-- ══════════════════════════════════════════════════
+--  2. ЗАГРУЗКА (Модели и звуки)
+-- ══════════════════════════════════════════════════
+local function safeGet(id)
     local done, result = false, nil
     task.spawn(function()
-        local ok, res = pcall(function()
-            return game:GetObjects("rbxassetid://" .. id)
-        end)
+        local ok, res = pcall(function() return game:GetObjects("rbxassetid://" .. id) end)
         if ok then result = res end
         done = true
     end)
     local start = tick()
-    while not done and (tick() - start) < timeout do task.wait(0.05) end
+    while not done and (tick() - start) < 5 do task.wait(0.05) end
     return result
 end
 
-local tool
-local objects = safeGet(TOOL_ID)
-if objects and #objects > 0 then
-    tool = objects[1]:IsA("Tool") and objects[1]
-        or objects[1]:FindFirstChildWhichIsA("Tool")
-end
-
-if not tool then
-    tool = Instance.new("Tool")
-    tool.Name           = "Block Placer"
-    tool.RequiresHandle = true
-    tool.CanBeDropped   = false
-    tool.ToolTip        = "ПКМ ставит | ЛКМ убирает | R меняет блок"
-
-    local handle = Instance.new("Part")
-    handle.Name       = "Handle"
-    handle.Size       = Vector3.new(1.2, 1.2, 1.2)
-    handle.Material   = Enum.Material.Neon
-    handle.Color      = BLOCKS[1].color
-    handle.CanCollide = false
-    handle.Massless   = true
-    handle.Parent     = tool
-end
-
-for _, c in ipairs({backpack, LP.Character}) do
-    if c then
-        local old = c:FindFirstChild(tool.Name)
-        if old then old:Destroy() end
+task.spawn(function()
+    for _, data in ipairs(BLOCKS) do
+        if data.modelId and data.modelId > 0 then
+            local objsModel = safeGet(data.modelId)
+            if objsModel and #objsModel > 0 then 
+                loadedModels[data.modelId] = objsModel[1] 
+            end
+            task.wait(0.05)
+        end
     end
+    
+    -- Загрузка звуков
+    local function getAssetFromURL(url, filename)
+        if not writefile or not getcustomasset or not isfile then return nil end
+        pcall(function() if not isfile(filename) then writefile(filename, game:HttpGet(url)) end end)
+        local assetSuccess, asset = pcall(function() return getcustomasset(filename) end)
+        if assetSuccess then return asset else return nil end
+    end
+    stoneSoundAsset = getAssetFromURL(URL_STONE, "stone_effect.mp3")
+    doorOpenAsset = getAssetFromURL(URL_DOOR_OPEN, "door_open.ogg")
+    doorCloseAsset = getAssetFromURL(URL_DOOR_CLOSE, "door_close.ogg")
+end)
+
+local function playSound(assetId, volume, pitch)
+    if not assetId then return end
+    local s = Instance.new("Sound")
+    s.SoundId = assetId; s.Volume = volume or 1; s.PlaybackSpeed = pitch or 1
+    s.Parent = SoundService; s:Play()
+    task.delay(5, function() if s then s:Destroy() end end)
 end
 
 -- ══════════════════════════════════════════════════
---  Визуал блока (Возвращаем Decal - 1 картинка на грань)
+--  3. ВИЗУАЛ (Прозрачность и картинки)
 -- ══════════════════════════════════════════════════
-local FACES = {
-    Enum.NormalId.Front, Enum.NormalId.Back,
-    Enum.NormalId.Left,  Enum.NormalId.Right,
-    Enum.NormalId.Top,   Enum.NormalId.Bottom,
-}
-
+local FACES = { Enum.NormalId.Front, Enum.NormalId.Back, Enum.NormalId.Left, Enum.NormalId.Right, Enum.NormalId.Top, Enum.NormalId.Bottom }
 local heldBlock, heldWeld
 
 local function applyBlockVisual(part, data)
-    for _, d in ipairs(part:GetChildren()) do
-        if d:IsA("Decal") or d:IsA("Texture") then
-            d:Destroy()
-        end
+    for _, d in ipairs(part:GetChildren()) do if d:IsA("Decal") then d:Destroy() end end
+    
+    -- Прозрачность только для стекла
+    local isGlass = string.find(data.name, "Glass") ~= nil
+    if isGlass then
+        part.Material = Enum.Material.Glass
+        part.Transparency = 0.5
+    else
+        part.Material = Enum.Material.SmoothPlastic
+        part.Transparency = 0
     end
 
-    local texId = data.texture
-    if (not texId or texId == 0) and data.fallback then
-        texId = data.fallback
-    end
-
-    if texId and texId ~= 0 then
+    if data.faceTextures then
         part.Color = Color3.fromRGB(255, 255, 255)
-        for _, face in ipairs(FACES) do
-            local d = Instance.new("Decal") -- Используем Decal!
-            d.Face    = face
-            d.Texture = "rbxassetid://" .. texId
-            d.Parent  = part
+        for face, texId in pairs(data.faceTextures) do 
+            local d = Instance.new("Decal"); d.Face = face; d.Texture = "rbxassetid://" .. texId; d.Parent = part 
         end
     else
-        part.Color = data.color
+        local texId = data.texture
+        if (not texId or texId == 0) and data.fallback then texId = data.fallback end
+        if texId and texId ~= 0 then
+            part.Color = Color3.fromRGB(255, 255, 255)
+            for _, face in ipairs(FACES) do 
+                local d = Instance.new("Decal"); d.Face = face; d.Texture = "rbxassetid://" .. texId; d.Parent = part 
+                if isGlass then d.Transparency = 0.5 end 
+            end
+        else 
+            part.Color = data.color 
+        end
     end
 end
 
-local function destroyHeldBlock()
-    if heldWeld  then heldWeld:Destroy();  heldWeld  = nil end
-    if heldBlock then heldBlock:Destroy(); heldBlock = nil end
-end
+local function createHeldBlock(data)
+    if heldWeld then heldWeld:Destroy() end
+    if heldBlock then heldBlock:Destroy() end
+    local char = LP.Character; if not char then return end
+    local rightHand = char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm"); if not rightHand then return end
 
-local function createHeldBlock()
-    destroyHeldBlock()
-    local char = LP.Character
-    if not char then return end
-    local rightHand = char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm")
-    if not rightHand then return end
-
+    local baseSize = data.size or Vector3.new(4,4,4)
+    local maxDim = math.max(baseSize.X, baseSize.Y, baseSize.Z)
+    
     heldBlock = Instance.new("Part")
-    heldBlock.Name        = "HeldBlockVisual"
-    heldBlock.Size        = Vector3.new(1.4, 1.4, 1.4)
-    heldBlock.Material    = Enum.Material.SmoothPlastic
-    heldBlock.CanCollide  = false
-    heldBlock.CanTouch    = false
-    heldBlock.CanQuery    = false
-    heldBlock.Massless    = true
+    heldBlock.Name = "HeldBlockVisual"
+    heldBlock.Size = baseSize * (1.4 / maxDim) 
+    heldBlock.CanCollide = false; heldBlock.CanTouch = false; heldBlock.CanQuery = false; heldBlock.Massless = true
+    applyBlockVisual(heldBlock, data)
 
-    applyBlockVisual(heldBlock, BLOCKS[current])
-
-    heldWeld = Instance.new("Weld")
-    heldWeld.Part0 = rightHand
-    heldWeld.Part1 = heldBlock
-    heldWeld.C0    = CFrame.new(0, -0.6, 0) * CFrame.Angles(0, math.rad(45), 0)
-    heldWeld.Parent = heldBlock
-
-    heldBlock.Parent = char
+    heldWeld = Instance.new("Motor6D")
+    heldWeld.Part0 = rightHand; heldWeld.Part1 = heldBlock
+    heldWeld.C0 = CFrame.new(0.2, -0.8, -0.4) * CFrame.Angles(math.rad(-15), math.rad(45), math.rad(10))
+    heldWeld.Parent = heldBlock; heldBlock.Parent = char
 end
 
 -- ══════════════════════════════════════════════════
---  GUI
+--  4. АНИМАЦИИ
+-- ══════════════════════════════════════════════════
+local function setupToolAnims(char)
+    local humanoid = char and char:FindFirstChildWhichIsA("Humanoid")
+    if humanoid then
+        local animator = humanoid:FindFirstChildWhichIsA("Animator")
+        if animator then
+            local idleAnim = Instance.new("Animation"); idleAnim.AnimationId = "rbxassetid://" .. ANIM_IDLE
+            trackIdle = animator:LoadAnimation(idleAnim); trackIdle.Looped = true
+            local openAnim = Instance.new("Animation"); openAnim.AnimationId = "rbxassetid://" .. ANIM_OPEN
+            trackOpen = animator:LoadAnimation(openAnim)
+        end
+    end
+end
+
+local function playSwing()
+    if trackOpen then 
+        trackOpen:Play(0.1, 1, 1)
+        if trackIdle then trackIdle:Stop(0.1) end
+        task.delay(0.5, function() if trackIdle then trackIdle:Play(0.2) end end)
+    end
+end
+
+-- ══════════════════════════════════════════════════
+--  5. МЕНЮ
 -- ══════════════════════════════════════════════════
 local gui = Instance.new("ScreenGui")
-gui.Name           = "BlockSelectMenu"
-gui.ResetOnSpawn   = false
-gui.IgnoreGuiInset = true
-gui.Parent         = playerGui
+gui.Name = "BlockSelectMenu"; gui.ResetOnSpawn = false; gui.IgnoreGuiInset = true; gui.Parent = playerGui
 
 local frame = Instance.new("Frame")
-frame.Size             = UDim2.fromOffset(260, 100)
-frame.Position         = UDim2.new(0.5, -130, 1, -220)
-frame.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
-frame.BackgroundTransparency = 0.1
-frame.BorderSizePixel  = 0
-frame.Visible          = false
-frame.Parent           = gui
-
+frame.Size = UDim2.fromOffset(350, 85)
+frame.Position = UDim2.new(0.5, -175, 1, -190)
+frame.BackgroundColor3 = Color3.fromRGB(25, 25, 25); frame.BackgroundTransparency = 0.1
+frame.BorderSizePixel = 0; frame.Visible = false; frame.Parent = gui
 Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
+local stroke = Instance.new("UIStroke", frame); stroke.Color = Color3.fromRGB(90, 220, 255); stroke.Thickness = 2
 
-local stroke = Instance.new("UIStroke", frame)
-stroke.Color     = Color3.fromRGB(90, 220, 255)
-stroke.Thickness = 2
+local scroll = Instance.new("ScrollingFrame")
+scroll.Size = UDim2.new(1, -10, 1, -25); scroll.Position = UDim2.new(0, 5, 0, 5)
+scroll.BackgroundTransparency = 1; scroll.BorderSizePixel = 0
+scroll.ScrollBarThickness = 4; scroll.ScrollBarImageColor3 = Color3.fromRGB(90, 220, 255)
+scroll.ScrollingDirection = Enum.ScrollingDirection.X
+scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+scroll.AutomaticCanvasSize = Enum.AutomaticSize.X
+scroll.Parent = frame
 
-local btnContainer = Instance.new("Frame")
-btnContainer.Size = UDim2.new(1, 0, 1, -20)
-btnContainer.BackgroundTransparency = 1
-btnContainer.Parent = frame
-
-local layout = Instance.new("UIListLayout", btnContainer)
-layout.FillDirection       = Enum.FillDirection.Horizontal
-layout.Padding             = UDim.new(0, 8)
-layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-layout.VerticalAlignment   = Enum.VerticalAlignment.Center
+local layout = Instance.new("UIListLayout", scroll)
+layout.FillDirection = Enum.FillDirection.Horizontal
+layout.VerticalAlignment = Enum.VerticalAlignment.Center
+layout.Padding = UDim.new(0, 4)
+layout.SortOrder = Enum.SortOrder.LayoutOrder
 
 local hint = Instance.new("TextLabel", frame)
-hint.Size                   = UDim2.new(1, 0, 0, 18)
-hint.Position               = UDim2.new(0, 0, 1, -20)
-hint.BackgroundTransparency = 1
-hint.Text                   = IS_MOBILE and "↻ — сменить блок" or "[R] — сменить блок"
-hint.TextColor3             = Color3.fromRGB(200, 200, 200)
-hint.TextScaled             = true
-hint.Font                   = Enum.Font.Gotham
+hint.Size = UDim2.new(1, 0, 0, 16); hint.Position = UDim2.new(0, 0, 1, -20)
+hint.BackgroundTransparency = 1; hint.Text = "Колесико/Свайп — листать | [R] — сменить | ПКМ — ставить"
+hint.TextColor3 = Color3.fromRGB(200, 200, 200); hint.TextScaled = true; hint.Font = Enum.Font.Gotham
 
 local buttons = {}
 
@@ -203,194 +273,250 @@ local function updateSelection()
         local btn = buttons[i]
         if btn then
             if i == current then
-                btn.BackgroundColor3 = data.color
-                btn.TextColor3       = Color3.fromRGB(0, 0, 0)
+                btn.BackgroundColor3 = data.color; btn.TextColor3 = Color3.fromRGB(0, 0, 0)
             else
-                btn.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
-                btn.TextColor3       = Color3.fromRGB(255, 255, 255)
+                btn.BackgroundColor3 = Color3.fromRGB(50, 50, 50); btn.TextColor3 = Color3.fromRGB(255, 255, 255)
             end
         end
     end
     
-    local h = tool:FindFirstChild("Handle")
+    local h = toolBlocks:FindFirstChild("Handle")
     if h then h.Color = BLOCKS[current].color end
-    if heldBlock then applyBlockVisual(heldBlock, BLOCKS[current]) end
+    
+    if heldBlock then 
+        local baseSize = BLOCKS[current].size or Vector3.new(4,4,4)
+        local maxDim = math.max(baseSize.X, baseSize.Y, baseSize.Z)
+        heldBlock.Size = baseSize * (1.4 / maxDim) 
+        applyBlockVisual(heldBlock, BLOCKS[current]) 
+    end
     
     local texId = BLOCKS[current].texture
-    if (not texId or texId == 0) and BLOCKS[current].fallback then
-        texId = BLOCKS[current].fallback
-    end
-    if texId and texId ~= 0 then
-        tool.TextureId = "rbxassetid://" .. texId
-    else
-        tool.TextureId = ""
+    if BLOCKS[current].faceTextures then texId = BLOCKS[current].faceTextures[Enum.NormalId.Front] end
+    if (not texId or texId == 0) and BLOCKS[current].fallback then texId = BLOCKS[current].fallback end
+    
+    if texId and texId ~= 0 then 
+        toolBlocks.TextureId = "rbxassetid://" .. texId 
+    else 
+        toolBlocks.TextureId = "" 
     end
 end
 
 for i, data in ipairs(BLOCKS) do
     local btn = Instance.new("TextButton")
-    btn.Name             = data.name
-    btn.Size             = UDim2.fromOffset(116, 56)
-    btn.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
-    btn.BorderSizePixel  = 0
-    btn.Text             = data.name
-    btn.TextColor3       = Color3.fromRGB(255, 255, 255)
-    btn.TextScaled       = true
-    btn.Font             = Enum.Font.GothamBold
-    btn.TextWrapped      = true
-    btn.AutoButtonColor  = false
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+    btn.LayoutOrder = i; btn.Size = UDim2.fromOffset(75, 45)
+    btn.BackgroundColor3 = Color3.fromRGB(50, 50, 50); btn.BorderSizePixel = 0
+    btn.Text = data.name; btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    btn.TextScaled = true; btn.Font = Enum.Font.GothamBold; btn.TextWrapped = true; btn.AutoButtonColor = false
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
 
-    btn.MouseButton1Click:Connect(function()
-        current = i
-        updateSelection()
-    end)
-
-    btn.Parent = btnContainer
-    buttons[i] = btn
+    btn.MouseButton1Click:Connect(function() current = i; updateSelection() end)
+    btn.Parent = scroll; buttons[i] = btn
 end
-
 updateSelection()
 
 -- ══════════════════════════════════════════════════
---  МОБИЛЬНЫЕ КНОПКИ
--- ══════════════════════════════════════════════════
-local mobilePlaceBtn, mobileBreakBtn, mobileSwitchBtn
-
-if IS_MOBILE then
-    local mobileGui = Instance.new("ScreenGui")
-    mobileGui.Name           = "BlockMobileControls"
-    mobileGui.ResetOnSpawn   = false
-    mobileGui.IgnoreGuiInset = true
-    mobileGui.Parent         = playerGui
-
-    local function makeMobileBtn(text, anchor, pos, size, color)
-        local b = Instance.new("TextButton")
-        b.Size             = size
-        b.Position         = pos
-        b.AnchorPoint      = anchor
-        b.BackgroundColor3 = color or Color3.fromRGB(50, 50, 50)
-        b.BackgroundTransparency = 0.25
-        b.Text             = text
-        b.TextColor3       = Color3.fromRGB(255, 255, 255)
-        b.TextScaled       = true
-        b.Font             = Enum.Font.GothamBold
-        b.BorderSizePixel  = 0
-        b.AutoButtonColor  = false
-        b.Visible          = false
-        Instance.new("UICorner", b).CornerRadius = UDim.new(1, 0)
-        return b
-    end
-
-    mobileBreakBtn = makeMobileBtn("✖", Vector2.new(1, 1),
-        UDim2.new(1, -120, 1, -150), UDim2.fromOffset(80, 80),
-        Color3.fromRGB(180, 50, 50))
-    mobileBreakBtn.Parent = mobileGui
-
-    mobilePlaceBtn = makeMobileBtn("⛏", Vector2.new(1, 1),
-        UDim2.new(1, -120, 1, -20), UDim2.fromOffset(110, 110),
-        Color3.fromRGB(70, 140, 220))
-    mobilePlaceBtn.Parent = mobileGui
-
-    mobileSwitchBtn = makeMobileBtn("↻", Vector2.new(1, 1),
-        UDim2.new(1, -240, 1, -20), UDim2.fromOffset(80, 80),
-        Color3.fromRGB(90, 220, 255))
-    mobileSwitchBtn.Parent = mobileGui
-end
-
--- ══════════════════════════════════════════════════
---  Ставить / убирать
+--  6. СПАВН
 -- ══════════════════════════════════════════════════
 local function raycastAt(origin, direction)
     local params = RaycastParams.new()
     params.FilterType = Enum.RaycastFilterType.Exclude
-    local ignore = {tool, gui}
+    local ignore = {toolBlocks, gui}
     if heldBlock then table.insert(ignore, heldBlock) end
     if LP.Character then table.insert(ignore, LP.Character) end
     params.FilterDescendantsInstances = ignore
     return workspace:Raycast(origin, direction, params)
 end
 
-local function raycastFromMouse()
-    local ur = mouse.UnitRay
-    return raycastAt(ur.Origin, ur.Direction * MAX_DISTANCE)
-end
-
-local function raycastFromCenter()
+local function getRaycastHit()
     local cam = workspace.CurrentCamera
-    local ur = cam:ViewportPointToRay(cam.ViewportSize.X / 2, cam.ViewportSize.Y / 2)
-    return raycastAt(ur.Origin, ur.Direction * MAX_DISTANCE)
+    local ray = cam:ViewportPointToRay(mouse.X, mouse.Y)
+    return raycastAt(ray.Origin, ray.Direction * MAX_DISTANCE)
 end
 
-local function makeBlock(pos, data)
+local function spawnFallbackCube(hit, data)
+    local size = data.size or Vector3.new(4,4,4)
     local p = Instance.new("Part")
-    p.Size          = Vector3.new(SIZE, SIZE, SIZE)
-    p.Position      = pos
-    p.Anchored      = true
-    p.CanCollide    = true
-    p.Material      = Enum.Material.SmoothPlastic
-    p.Color         = Color3.fromRGB(255, 255, 255)
-    p.TopSurface    = Enum.SurfaceType.Smooth
-    p.BottomSurface = Enum.SurfaceType.Smooth
+    p.Size = size; p.Anchored = true; p.CanCollide = true
+    p.TopSurface = Enum.SurfaceType.Smooth; p.BottomSurface = Enum.SurfaceType.Smooth
     p:SetAttribute("PlacedBlock", true)
     applyBlockVisual(p, data)
+    
+    local normalSize = math.abs(hit.Normal.X) * size.X + math.abs(hit.Normal.Y) * size.Y + math.abs(hit.Normal.Z) * size.Z
+    local rawPos = hit.Position + hit.Normal * (normalSize / 2)
+    p.Position = Vector3.new(snap(rawPos.X), snap(rawPos.Y), snap(rawPos.Z))
+    
     p.Parent = workspace
-
     table.insert(placed, p)
+end
+
+local function makeBlock(hit, data)
+    if not hit then return end
+    playSwing(); playSound(stoneSoundAsset, 1, 1)
+
+    if data.modelId and data.modelId > 0 then
+        local template = loadedModels[data.modelId]
+        
+        if not template then
+            spawnFallbackCube(hit, data)
+            return
+        end
+
+        local success, err = pcall(function()
+            local clone = template:Clone()
+
+            for _, child in ipairs(clone:GetDescendants()) do
+                if child:IsA("ProximityPrompt") or child:IsA("ClickDetector") or child:IsA("Script") or child:IsA("LocalScript") then
+                    child:Destroy()
+                end
+            end
+
+            local mainPart
+            if clone:IsA("Model") then
+                mainPart = clone.PrimaryPart or clone:FindFirstChildWhichIsA("BasePart")
+                if mainPart then clone.PrimaryPart = mainPart end
+            elseif clone:IsA("BasePart") then
+                mainPart = clone
+            end
+            
+            for _, p in ipairs(clone:GetDescendants()) do
+                if p:IsA("BasePart") then p.Anchored = true; p.CanCollide = true end
+            end
+
+            local normalSize = 2
+            local rawPos = hit.Position + hit.Normal * normalSize
+            local snPos = Vector3.new(snap(rawPos.X), snap(rawPos.Y), snap(rawPos.Z))
+            
+            local char = LP.Character; local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            local lookDir = hrp and hrp.CFrame.LookVector or Vector3.new(0,0,-1)
+            local angle = math.atan2(lookDir.X, lookDir.Z)
+            local roundedAngle = math.floor((angle / (math.pi/2)) + 0.5) * (math.pi/2)
+            
+            local finalCFrame = CFrame.new(snPos) * CFrame.Angles(0, roundedAngle + math.pi, 0)
+            
+            if clone:IsA("Model") then
+                clone:PivotTo(finalCFrame)
+            elseif clone:IsA("BasePart") then
+                clone.CFrame = finalCFrame
+            end
+            
+            clone:SetAttribute("PlacedBlock", true); clone.Parent = workspace
+            table.insert(placed, clone)
+
+            if data.isDoor and mainPart then
+                local clickDetector = Instance.new("ClickDetector"); clickDetector.Parent = mainPart
+                local originalPivot = clone:GetPivot()
+                local bboxCFrame, bboxSize = clone:GetBoundingBox()
+                local hingeOffset = CFrame.new(-bboxSize.X/2, 0, -bboxSize.Z/2)
+                local isOpen = false
+                
+                clickDetector.MouseClick:Connect(function(player)
+                    if player == LP then
+                        isOpen = not isOpen
+                        if isOpen then playSound(doorOpenAsset, 1, 1) else playSound(doorCloseAsset, 1, 1) end
+                        
+                        local rotAngle = isOpen and math.rad(-90) or 0
+                        local targetPivot = originalPivot * hingeOffset * CFrame.Angles(0, rotAngle, 0) * hingeOffset:Inverse()
+                        
+                        local pivotVal = Instance.new("CFrameValue")
+                        pivotVal.Value = clone:GetPivot()
+                        local tween = TweenService:Create(pivotVal, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Value = targetPivot})
+                        pivotVal.Changed:Connect(function(val) clone:PivotTo(val) end)
+                        tween:Play(); tween.Completed:Connect(function() pivotVal:Destroy() end)
+                    end
+                end)
+            end
+        end)
+
+        if not success then
+            warn("[Block Placer] Ошибка при спавне модели:", err)
+            spawnFallbackCube(hit, data)
+        end
+
+    else
+        spawnFallbackCube(hit, data)
+    end
+    
     while #placed > MAX_BLOCKS do
         local old = table.remove(placed, 1)
         if old and old.Parent then old:Destroy() end
     end
 end
 
-local function tryPlace(hit)
-    if not hit then return end
-    local sh = Vector3.new(snap(hit.Position.X), snap(hit.Position.Y), snap(hit.Position.Z))
-    local pos = sh + hit.Normal * SIZE
-    makeBlock(Vector3.new(snap(pos.X), snap(pos.Y), snap(pos.Z)), BLOCKS[current])
-end
-
 local function tryBreak(hit)
-    if hit and hit.Instance:GetAttribute("PlacedBlock") then
-        hit.Instance:Destroy()
+    if hit then
+        playSwing(); playSound(stoneSoundAsset, 1, 0.9)
+        local t = hit.Instance
+        if t:GetAttribute("PlacedBlock") then t:Destroy()
+        else
+            local m = t:FindFirstAncestorWhichIsA("Model")
+            if m and m:GetAttribute("PlacedBlock") then m:Destroy() end
+        end
     end
 end
 
-local function cycleBlock()
-    current = current % #BLOCKS + 1
-    updateSelection()
+local function cycleBlock() current = current % #BLOCKS + 1; updateSelection() end
+
+-- ══════════════════════════════════════════════════
+--  7. МОБИЛЬНЫЕ КНОПКИ
+-- ══════════════════════════════════════════════════
+local mobilePlaceBtn, mobileBreakBtn
+if IS_MOBILE then
+    local mobileGui = Instance.new("ScreenGui")
+    mobileGui.Name = "BlockMobileControls"; mobileGui.ResetOnSpawn = false; mobileGui.Parent = playerGui
+
+    local function makeBtn(text, pos, size, color)
+        local b = Instance.new("TextButton")
+        b.Size = size; b.Position = pos; b.AnchorPoint = Vector2.new(1, 1)
+        b.BackgroundColor3 = color; b.BackgroundTransparency = 0.25
+        b.Text = text; b.TextColor3 = Color3.fromRGB(255, 255, 255); b.TextScaled = true; b.Font = Enum.Font.GothamBold
+        b.BorderSizePixel = 0; b.Visible = false
+        Instance.new("UICorner", b).CornerRadius = UDim.new(1, 0)
+        b.Parent = mobileGui; return b
+    end
+
+    mobileBreakBtn = makeBtn("✖", UDim2.new(1, -120, 1, -150), UDim2.fromOffset(80, 80), Color3.fromRGB(180, 50, 50))
+    mobilePlaceBtn = makeBtn("⛏", UDim2.new(1, -120, 1, -20), UDim2.fromOffset(110, 110), Color3.fromRGB(70, 140, 220))
+
+    mobilePlaceBtn.MouseButton1Click:Connect(function() 
+        if frame.Visible then makeBlock(getRaycastHit(), BLOCKS[current]) end 
+    end)
+    mobileBreakBtn.MouseButton1Click:Connect(function() 
+        if frame.Visible then tryBreak(getRaycastHit()) end 
+    end)
 end
 
 -- ══════════════════════════════════════════════════
---  Экипировка
+--  8. УПРАВЛЕНИЕ
 -- ══════════════════════════════════════════════════
 local equipped = false
 
-tool.Equipped:Connect(function()
-    equipped = true
-    frame.Visible = true
-    createHeldBlock()
-    if IS_MOBILE and mobilePlaceBtn then
-        mobilePlaceBtn.Visible  = true
-        mobileBreakBtn.Visible  = true
-        mobileSwitchBtn.Visible = true
+toolBlocks.Equipped:Connect(function()
+    equipped = true; frame.Visible = true
+    createHeldBlock(BLOCKS[current])
+    if not trackIdle then setupToolAnims(LP.Character) end
+    if trackIdle then trackIdle:Play(0.2) end
+    if IS_MOBILE and mobilePlaceBtn then mobilePlaceBtn.Visible = true; mobileBreakBtn.Visible = true end
+end)
+
+toolBlocks.Unequipped:Connect(function()
+    equipped = false; frame.Visible = false
+    if heldWeld then heldWeld:Destroy(); heldWeld = nil end
+    if heldBlock then heldBlock:Destroy(); heldBlock = nil end
+    if trackIdle then trackIdle:Stop() end
+    if trackOpen then trackOpen:Stop() end
+    if IS_MOBILE and mobilePlaceBtn then mobilePlaceBtn.Visible = false; mobileBreakBtn.Visible = false end
+end)
+
+UIS.InputBegan:Connect(function(input, gp)
+    if input.UserInputType == Enum.UserInputType.MouseButton2 and equipped then
+        makeBlock(getRaycastHit(), BLOCKS[current])
     end
 end)
 
-tool.Unequipped:Connect(function()
-    equipped = false
-    frame.Visible = false
-    destroyHeldBlock()
-    if IS_MOBILE and mobilePlaceBtn then
-        mobilePlaceBtn.Visible  = false
-        mobileBreakBtn.Visible  = false
-        mobileSwitchBtn.Visible = false
-    end
+toolBlocks.Activated:Connect(function() 
+    if equipped then tryBreak(getRaycastHit()) end
 end)
 
--- ══════════════════════════════════════════════════
---  Управление ПК
--- ══════════════════════════════════════════════════
 UIS.InputBegan:Connect(function(input, gp)
     if gp then return end
     if input.KeyCode == Enum.KeyCode.R and equipped then
@@ -398,38 +524,4 @@ UIS.InputBegan:Connect(function(input, gp)
     end
 end)
 
-UIS.InputBegan:Connect(function(input, gp)
-    if input.UserInputType ~= Enum.UserInputType.MouseButton2 then return end
-    if not equipped then return end
-    tryPlace(raycastFromMouse())
-end)
-
-tool.Activated:Connect(function()
-    if not equipped then return end
-    tryBreak(raycastFromMouse())
-end)
-
--- ══════════════════════════════════════════════════
---  Управление Телефон
--- ══════════════════════════════════════════════════
-if IS_MOBILE then
-    mobilePlaceBtn.MouseButton1Click:Connect(function()
-        tryPlace(raycastFromCenter())
-    end)
-
-    mobileBreakBtn.MouseButton1Click:Connect(function()
-        tryBreak(raycastFromCenter())
-    end)
-
-    mobileSwitchBtn.MouseButton1Click:Connect(function()
-        cycleBlock()
-    end)
-end
-
-LP.CharacterAdded:Connect(function()
-    task.wait(0.5)
-    if equipped then createHeldBlock() end
-end)
-
-tool.Parent = backpack
-print("[Block Placer] выдан | mobile:", IS_MOBILE)
+print("[Block Placer] Глина добавлена. Всего блоков: " .. #BLOCKS)
