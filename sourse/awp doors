@@ -19,7 +19,7 @@ else
 end
 
 local function v4()
-	local v5 = game:GetObjects("rbxassetid://12848374097")[1]
+	local v5 = game:GetObjects("rbxassetid://120657467397773")[1]
 
 	task.wait()
 	v5.Anchored = false
