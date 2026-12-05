@@ -1,4 +1,4 @@
---[[ Block Placer (Добавлена глина - 17 видов)
+--[[ Block Placer (Добавлена шерсть - 16 видов, сохранены фиксы дверей)
 ]]
 
 local Players = game:GetService("Players")
@@ -64,10 +64,46 @@ local BLOCKS = {
     { name = "White Clay", texture = 152240077, modelId = 90737894636974, color = Color3.fromRGB(255, 255, 255), size = Vector3.new(4, 4, 4) },
     { name = "Yellow Clay", texture = 152240097, modelId = 105751340231590, color = Color3.fromRGB(255, 255, 0), size = Vector3.new(4, 4, 4) },
 
-    -- Дверь
+    -- Шерсть (Wool)
+    { name = "Black Wool", texture = 123217678325592, modelId = 115736497938864, color = Color3.fromRGB(30, 30, 30), size = Vector3.new(4, 4, 4) },
+    { name = "Blue Wool", texture = 11413443459, modelId = 72469554283781, color = Color3.fromRGB(50, 100, 200), size = Vector3.new(4, 4, 4) },
+    { name = "Brown Wool", texture = 11413464300, modelId = 125728208085437, color = Color3.fromRGB(150, 100, 50), size = Vector3.new(4, 4, 4) },
+    { name = "Cyan Wool", texture = 104260607525271, modelId = 96370665525639, color = Color3.fromRGB(0, 255, 255), size = Vector3.new(4, 4, 4) },
+    { name = "Gray Wool", texture = 11413431989, modelId = 105530626151538, color = Color3.fromRGB(100, 100, 100), size = Vector3.new(4, 4, 4) },
+    { name = "Green Wool", texture = 11413450216, modelId = 114766655615228, color = Color3.fromRGB(0, 150, 0), size = Vector3.new(4, 4, 4) },
+    { name = "Lt Blue Wool", texture = 11413445045, modelId = 128711807139548, color = Color3.fromRGB(100, 150, 255), size = Vector3.new(4, 4, 4) },
+    { name = "Lt Gray Wool", texture = 11413428062, modelId = 102163635047846, color = Color3.fromRGB(180, 180, 180), size = Vector3.new(4, 4, 4) },
+    { name = "Lime Wool", texture = 11413448602, modelId = 89711381670317, color = Color3.fromRGB(150, 255, 0), size = Vector3.new(4, 4, 4) },
+    { name = "Magenta Wool", texture = 11413436955, modelId = 74050079124499, color = Color3.fromRGB(255, 0, 255), size = Vector3.new(4, 4, 4) },
+    { name = "Orange Wool", texture = 11413453830, modelId = 89664779202559, color = Color3.fromRGB(255, 150, 0), size = Vector3.new(4, 4, 4) },
+    { name = "Pink Wool", texture = 11413435667, modelId = 99975896494134, color = Color3.fromRGB(255, 150, 150), size = Vector3.new(4, 4, 4) },
+    { name = "Purple Wool", texture = 11413441558, modelId = 133573838652617, color = Color3.fromRGB(150, 0, 150), size = Vector3.new(4, 4, 4) },
+    { name = "Red Wool", texture = 11413462505, modelId = 138708572242531, color = Color3.fromRGB(255, 0, 0), size = Vector3.new(4, 4, 4) },
+    { name = "White Wool", texture = 11413425551, modelId = 110562912648865, color = Color3.fromRGB(255, 255, 255), size = Vector3.new(4, 4, 4) },
+    { name = "Yellow Wool", texture = 11413452022, modelId = 83574075120356, color = Color3.fromRGB(255, 255, 0), size = Vector3.new(4, 4, 4) },
+
+    -- Светящиеся лягушачьи лампы (Froglights)
+    { name = "Ochre Froglight", texture = 103636706998048, modelId = 129440245964067, color = Color3.fromRGB(255, 255, 100), glow = Color3.fromRGB(255, 255, 100), size = Vector3.new(4, 4, 4) },
+    { name = "Verdant Froglight", texture = 105389479479809, modelId = 132405528702932, color = Color3.fromRGB(100, 255, 100), glow = Color3.fromRGB(100, 255, 100), size = Vector3.new(4, 4, 4) },
+    { name = "Pearlescent Froglight", texture = 139777445242380, modelId = 109748476183917, color = Color3.fromRGB(255, 100, 255), glow = Color3.fromRGB(255, 100, 255), size = Vector3.new(4, 4, 4) },
+
+    -- Двери
     { 
         name = "Door", modelId = 89196013608828, color = Color3.fromRGB(150, 100, 50), size = Vector3.new(1.4, 3, 0.5), isDoor = true,
         faceTextures = { [Enum.NormalId.Front] = 73760055, [Enum.NormalId.Back] = 73760055, [Enum.NormalId.Left] = 73760190, [Enum.NormalId.Right] = 73760190, [Enum.NormalId.Top] = 73760190, [Enum.NormalId.Bottom] = 73760190 }
+    },
+    
+    -- ДВЕРЬ ИЗ АКАЦИИ
+    { 
+        name = "Acacia Doors", modelId = 124419496567150, color = Color3.fromRGB(180, 100, 50), size = Vector3.new(1.4, 3, 0.5), isDoor = true,
+        faceTextures = { 
+            [Enum.NormalId.Front] = 110377445894720, 
+            [Enum.NormalId.Back] = 99328251998203, 
+            [Enum.NormalId.Left] = 8678671831, 
+            [Enum.NormalId.Right] = 8678671831, 
+            [Enum.NormalId.Top] = 8678671831, 
+            [Enum.NormalId.Bottom] = 8678671831 
+        }
     },
 }
 
@@ -103,7 +139,7 @@ end
 toolBlocks.Parent = backpack
 
 -- ══════════════════════════════════════════════════
---  2. ЗАГРУЗКА (Модели и звуки)
+--  2. ЗАГРУЗКА
 -- ══════════════════════════════════════════════════
 local function safeGet(id)
     local done, result = false, nil
@@ -128,7 +164,6 @@ task.spawn(function()
         end
     end
     
-    -- Загрузка звуков
     local function getAssetFromURL(url, filename)
         if not writefile or not getcustomasset or not isfile then return nil end
         pcall(function() if not isfile(filename) then writefile(filename, game:HttpGet(url)) end end)
@@ -149,15 +184,16 @@ local function playSound(assetId, volume, pitch)
 end
 
 -- ══════════════════════════════════════════════════
---  3. ВИЗУАЛ (Прозрачность и картинки)
+--  3. ВИЗУАЛ
 -- ══════════════════════════════════════════════════
 local FACES = { Enum.NormalId.Front, Enum.NormalId.Back, Enum.NormalId.Left, Enum.NormalId.Right, Enum.NormalId.Top, Enum.NormalId.Bottom }
 local heldBlock, heldWeld
 
 local function applyBlockVisual(part, data)
-    for _, d in ipairs(part:GetChildren()) do if d:IsA("Decal") then d:Destroy() end end
+    for _, d in ipairs(part:GetChildren()) do 
+        if d:IsA("Decal") or d:IsA("PointLight") then d:Destroy() end 
+    end
     
-    -- Прозрачность только для стекла
     local isGlass = string.find(data.name, "Glass") ~= nil
     if isGlass then
         part.Material = Enum.Material.Glass
@@ -165,6 +201,11 @@ local function applyBlockVisual(part, data)
     else
         part.Material = Enum.Material.SmoothPlastic
         part.Transparency = 0
+    end
+
+    if data.glow then
+        local light = Instance.new("PointLight")
+        light.Color = data.glow; light.Range = 12; light.Brightness = 2; light.Shadows = false; light.Parent = part
     end
 
     if data.faceTextures then
@@ -315,7 +356,7 @@ end
 updateSelection()
 
 -- ══════════════════════════════════════════════════
---  6. СПАВН
+--  6. СПАВН (Умный пол)
 -- ══════════════════════════════════════════════════
 local function raycastAt(origin, direction)
     local params = RaycastParams.new()
@@ -364,9 +405,13 @@ local function makeBlock(hit, data)
         local success, err = pcall(function()
             local clone = template:Clone()
 
+            -- Очистка скриптов
             for _, child in ipairs(clone:GetDescendants()) do
                 if child:IsA("ProximityPrompt") or child:IsA("ClickDetector") or child:IsA("Script") or child:IsA("LocalScript") then
                     child:Destroy()
+                elseif child:IsA("BasePart") then
+                    child.Anchored = true
+                    child.CanCollide = true
                 end
             end
 
@@ -377,26 +422,60 @@ local function makeBlock(hit, data)
             elseif clone:IsA("BasePart") then
                 mainPart = clone
             end
-            
-            for _, p in ipairs(clone:GetDescendants()) do
-                if p:IsA("BasePart") then p.Anchored = true; p.CanCollide = true end
+
+            -- Определяем высоту пола
+            local targetX = snap(hit.Position.X)
+            local targetZ = snap(hit.Position.Z)
+            local targetY = snap(hit.Position.Y)
+
+            -- Если кликнули по стене, ищем пол под ней
+            if math.abs(hit.Normal.Y) < 0.5 then
+                local rp = RaycastParams.new()
+                rp.FilterType = Enum.RaycastFilterType.Exclude
+                rp.FilterDescendantsInstances = {clone, LP.Character}
+                local floorRay = workspace:Raycast(hit.Position, Vector3.new(0, -100, 0), rp)
+                if floorRay then
+                    targetY = snap(floorRay.Position.Y)
+                end
             end
 
-            local normalSize = 2
-            local rawPos = hit.Position + hit.Normal * normalSize
-            local snPos = Vector3.new(snap(rawPos.X), snap(rawPos.Y), snap(rawPos.Z))
-            
-            local char = LP.Character; local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            -- Поворот
+            local char = LP.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
             local lookDir = hrp and hrp.CFrame.LookVector or Vector3.new(0,0,-1)
             local angle = math.atan2(lookDir.X, lookDir.Z)
             local roundedAngle = math.floor((angle / (math.pi/2)) + 0.5) * (math.pi/2)
-            
-            local finalCFrame = CFrame.new(snPos) * CFrame.Angles(0, roundedAngle + math.pi, 0)
+
+            -- Временная установка
+            local baseCF = CFrame.new(targetX, targetY, targetZ) * CFrame.Angles(0, roundedAngle + math.pi, 0)
+            if clone:IsA("Model") then clone:PivotTo(baseCF) else clone.CFrame = baseCF end
+
+            -- Выравнивание по низу
+            local bboxCF, bboxSize = clone:GetBoundingBox()
+            local bottomY = bboxCF.Position.Y - (bboxSize.Y / 2)
+            local yFix = targetY - bottomY
+
+            -- Выталкивание из стены (если поставили на стену)
+            local pushOut = Vector3.new(0,0,0)
+            if math.abs(hit.Normal.Y) < 0.5 then
+                pushOut = hit.Normal * (math.max(bboxSize.X, bboxSize.Z) / 2 + 0.1)
+            end
+
+            -- Финальная установка
+            local finalPos = Vector3.new(targetX + pushOut.X, targetY + yFix, targetZ + pushOut.Z)
+            local finalCF = CFrame.new(finalPos) * CFrame.Angles(0, roundedAngle + math.pi, 0)
             
             if clone:IsA("Model") then
-                clone:PivotTo(finalCFrame)
+                clone:PivotTo(finalCF)
             elseif clone:IsA("BasePart") then
-                clone.CFrame = finalCFrame
+                clone.CFrame = finalCF
+            end
+            
+            if data.glow and mainPart then
+                local oldLight = mainPart:FindFirstChildOfClass("PointLight")
+                if oldLight then oldLight:Destroy() end
+                local light = Instance.new("PointLight")
+                light.Color = data.glow; light.Range = 12; light.Brightness = 2; light.Shadows = false; light.Parent = mainPart
             end
             
             clone:SetAttribute("PlacedBlock", true); clone.Parent = workspace
@@ -405,8 +484,8 @@ local function makeBlock(hit, data)
             if data.isDoor and mainPart then
                 local clickDetector = Instance.new("ClickDetector"); clickDetector.Parent = mainPart
                 local originalPivot = clone:GetPivot()
-                local bboxCFrame, bboxSize = clone:GetBoundingBox()
-                local hingeOffset = CFrame.new(-bboxSize.X/2, 0, -bboxSize.Z/2)
+                local bboxCFrame2, bboxSize2 = clone:GetBoundingBox()
+                local hingeOffset = CFrame.new(-bboxSize2.X/2, 0, -bboxSize2.Z/2)
                 local isOpen = false
                 
                 clickDetector.MouseClick:Connect(function(player)
@@ -524,4 +603,4 @@ UIS.InputBegan:Connect(function(input, gp)
     end
 end)
 
-print("[Block Placer] Глина добавлена. Всего блоков: " .. #BLOCKS)
+print("[Block Placer] Шерсть добавлена. Всего блоков: " .. #BLOCKS)
