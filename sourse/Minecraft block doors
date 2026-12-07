@@ -1,4 +1,4 @@
---[[ Block Placer (Добавлена шерсть - 16 видов, сохранены фиксы дверей)
+--[[ Block Placer (Добавлена глазурованная терракота - 16 видов)
 ]]
 
 local Players = game:GetService("Players")
@@ -81,6 +81,24 @@ local BLOCKS = {
     { name = "Red Wool", texture = 11413462505, modelId = 138708572242531, color = Color3.fromRGB(255, 0, 0), size = Vector3.new(4, 4, 4) },
     { name = "White Wool", texture = 11413425551, modelId = 110562912648865, color = Color3.fromRGB(255, 255, 255), size = Vector3.new(4, 4, 4) },
     { name = "Yellow Wool", texture = 11413452022, modelId = 83574075120356, color = Color3.fromRGB(255, 255, 0), size = Vector3.new(4, 4, 4) },
+
+    -- Глазурованная терракота (Glazed Terracotta)
+    { name = "Black Glazed", texture = 122736903090062, modelId = 100760954556504, color = Color3.fromRGB(30, 30, 30), size = Vector3.new(4, 4, 4) },
+    { name = "Blue Glazed", texture = 95583740110498, modelId = 120499446742485, color = Color3.fromRGB(50, 100, 200), size = Vector3.new(4, 4, 4) },
+    { name = "Brown Glazed", texture = 124830442804091, modelId = 80915109627825, color = Color3.fromRGB(150, 100, 50), size = Vector3.new(4, 4, 4) },
+    { name = "Cyan Glazed", texture = 107068161470085, modelId = 95733940465216, color = Color3.fromRGB(0, 255, 255), size = Vector3.new(4, 4, 4) },
+    { name = "Gray Glazed", texture = 113448098491295, modelId = 110113546324564, color = Color3.fromRGB(100, 100, 100), size = Vector3.new(4, 4, 4) },
+    { name = "Green Glazed", texture = 72253741839746, modelId = 110144502937770, color = Color3.fromRGB(0, 150, 0), size = Vector3.new(4, 4, 4) },
+    { name = "Lt Blue Glazed", texture = 137584720739196, modelId = 113192267951960, color = Color3.fromRGB(100, 150, 255), size = Vector3.new(4, 4, 4) },
+    { name = "Lt Gray Glazed", texture = 100509506113679, modelId = 113981906384124, color = Color3.fromRGB(180, 180, 180), size = Vector3.new(4, 4, 4) },
+    { name = "Lime Glazed", texture = 120226704270206, modelId = 74942876820757, color = Color3.fromRGB(150, 255, 0), size = Vector3.new(4, 4, 4) },
+    { name = "Magenta Glazed", texture = 103237751219634, modelId = 77319124166284, color = Color3.fromRGB(255, 0, 255), size = Vector3.new(4, 4, 4) },
+    { name = "Orange Glazed", texture = 121845885329666, modelId = 96132427376836, color = Color3.fromRGB(255, 150, 0), size = Vector3.new(4, 4, 4) },
+    { name = "Pink Glazed", texture = 76904233207419, modelId = 95283290625842, color = Color3.fromRGB(255, 150, 150), size = Vector3.new(4, 4, 4) },
+    { name = "Purple Glazed", texture = 137192729021508, modelId = 133701991032213, color = Color3.fromRGB(150, 0, 150), size = Vector3.new(4, 4, 4) },
+    { name = "Red Glazed", texture = 114878835860095, modelId = 113796158169518, color = Color3.fromRGB(255, 0, 0), size = Vector3.new(4, 4, 4) },
+    { name = "White Glazed", texture = 85424386875640, modelId = 124412706245448, color = Color3.fromRGB(255, 255, 255), size = Vector3.new(4, 4, 4) },
+    { name = "Yellow Glazed", texture = 137905062793739, modelId = 110851367171146, color = Color3.fromRGB(255, 255, 0), size = Vector3.new(4, 4, 4) },
 
     -- Светящиеся лягушачьи лампы (Froglights)
     { name = "Ochre Froglight", texture = 103636706998048, modelId = 129440245964067, color = Color3.fromRGB(255, 255, 100), glow = Color3.fromRGB(255, 255, 100), size = Vector3.new(4, 4, 4) },
@@ -603,4 +621,4 @@ UIS.InputBegan:Connect(function(input, gp)
     end
 end)
 
-print("[Block Placer] Шерсть добавлена. Всего блоков: " .. #BLOCKS)
+print("[Block Placer] Терракота добавлена. Всего блоков: " .. #BLOCKS)
