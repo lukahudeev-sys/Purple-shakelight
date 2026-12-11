@@ -1,0 +1,182 @@
+local userInputService = game:GetService("UserInputService")
+local debris = game:GetService("Debris")
+local players = game:GetService("Players")
+local insertService = game:GetService("InsertService")
+local localPlayer = players.LocalPlayer
+local v1 = 100
+local v2 = false
+local v3, v4 = pcall(function() return game:GetObjects("rbxassetid://12956872637") end)
+local v5 = not v3 or not v4 or not v4[1]
+local f1, f2, v6, humanoid, humanoidRootPart, snowballs100, v7, f3, f4, f5
+
+if v5 then
+  warn("Could not load snowball model!")
+  return
+else
+  function f1(p1)
+    local v8 = {}
+
+    if p1:IsA("BasePart") then
+      table.insert(v8, p1)
+    end
+
+    for index, value in ipairs(p1:GetDescendants()) do
+      if value:IsA("BasePart") then
+        table.insert(v8, value)
+      end
+    end
+
+    return v8
+  end
+
+  v7 = v4[1]
+
+  function f2(p2)
+    if p2:IsA("BasePart") then
+      return p2
+    end
+
+    return p2:FindFirstChild("Handle") or p2:FindFirstChildWhichIsA("BasePart", true)
+  end
+
+  function f3()
+    snowballs100 = Instance.new("Tool")
+    snowballs100.Name = "Snowballs (100)"
+    snowballs100.RequiresHandle = true
+    snowballs100.CanBeDropped = false
+
+    local clone = v7:Clone()
+    local handle = f2(clone)
+
+    if not handle then
+      warn("Snowball model has no BasePart!")
+      return
+    end
+
+    for index2, value2 in ipairs(f1(clone)) do
+      value2.Anchored = false
+      value2.CanCollide = false
+      value2.Massless = true
+
+      if value2 ~= handle then
+        local weldConstraint = Instance.new("WeldConstraint")
+        weldConstraint.Part0 = handle
+        weldConstraint.Part1 = value2
+        weldConstraint.Parent = handle
+      end
+
+      value2.Parent = snowballs100
+    end
+
+    handle.Name = "Handle"
+    handle.Parent = snowballs100
+
+    clone:Destroy()
+    snowballs100.Parent = localPlayer:WaitForChild("Backpack")
+  end
+
+  function f4(p3)
+    v6 = p3
+    humanoid = p3:WaitForChild("Humanoid")
+    humanoidRootPart = p3:WaitForChild("HumanoidRootPart")
+  end
+
+  f4(localPlayer.Character or localPlayer.CharacterAdded:Wait())
+
+  localPlayer.CharacterAdded:Connect(function(character)
+    f4(character)
+    v1 = 100
+    task.wait(1)
+    f3()
+  end)
+
+  function f5()
+    if v2 or v1 <= 0 then
+      return
+    end
+
+    if not v6 or not humanoidRootPart or not humanoid then
+      return
+    end
+
+    if humanoid.Health <= 0 then
+      return
+    end
+
+    if not snowballs100 or snowballs100.Parent ~= v6 then
+      return
+    else
+      v2 = true
+      v1 = v1 - 1
+      snowballs100.Name = "Snowballs (" .. v1 .. ")"
+
+      local clone2 = v7:Clone()
+      clone2.Parent = workspace
+
+      local v9 = f2(clone2)
+
+      if not v9 then
+        clone2:Destroy()
+        v1 = v1 + 1
+        v2 = false
+        return
+      else
+        for index3, value3 in ipairs((f1(clone2))) do
+          value3.Anchored = false
+          value3.CanCollide = true
+          value3.Massless = false
+
+          if value3 ~= v9 then
+            local weldConstraint2 = Instance.new("WeldConstraint")
+            weldConstraint2.Part0 = v9
+            weldConstraint2.Part1 = value3
+            weldConstraint2.Parent = v9
+          end
+        end
+
+        local v10 = humanoidRootPart.CFrame * CFrame.new(0, 0, -3)
+
+        if clone2:IsA("Model") then
+          clone2:PivotTo(v10)
+        else
+          v9.CFrame = v10
+        end
+
+        v9.AssemblyLinearVelocity = humanoidRootPart.CFrame.LookVector * 85
+          + Vector3.new(0, 12, 0)
+
+        debris:AddItem(clone2, 8)
+        print("☃️ Snowballs remaining:", v1)
+        task.wait(0.4)
+        v2 = false
+        return
+      end
+    end
+  end
+
+  local function f6(p4)
+    if not p4:IsA("Tool") then
+      return
+    end
+
+    if p4:GetAttribute("SnowballConnected") then
+      return
+    end
+
+    p4:GetAttributeChangedSignal("SnowballConnected"):Connect(function() end)
+    p4:SetAttribute("SnowballConnected", true)
+    p4.Activated:Connect(f5)
+  end
+
+  f3()
+  localPlayer.Backpack.ChildAdded:Connect(f6)
+
+  for index4, value4 in ipairs(localPlayer.Backpack:GetChildren()) do
+    f6(value4)
+  end
+
+  print("☃️ SNOWBALL SYSTEM READY!")
+  print("You have 100 snowballs!")
+
+  return
+end
