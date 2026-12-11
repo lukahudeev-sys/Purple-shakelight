@@ -1,182 +1,262 @@
-local userInputService = game:GetService("UserInputService")
-local debris = game:GetService("Debris")
 local players = game:GetService("Players")
-local insertService = game:GetService("InsertService")
+local debris = game:GetService("Debris")
 local localPlayer = players.LocalPlayer
+
 local v1 = 100
 local v2 = false
-local v3, v4 = pcall(function() return game:GetObjects("rbxassetid://12956872637") end)
-local v5 = not v3 or not v4 or not v4[1]
-local f1, f2, v6, humanoid, humanoidRootPart, snowballs100, v7, f3, f4, f5
 
-if v5 then
-  warn("Could not load snowball model!")
-  return
-else
-  function f1(p1)
-    local v8 = {}
+local v3, v4 = pcall(function()
+    return game:GetObjects("rbxassetid://77676281285720")
+end)
 
-    if p1:IsA("BasePart") then
-      table.insert(v8, p1)
+if not v3 or not v4 or not v4[1] then
+    warn("Не удалось загрузить снежок! (ID: 121307221490488)")
+    return
+end
+
+local template = v4[1]
+if not template:IsA("Tool") then
+    warn("Загруженный объект не является Tool! Проверь ID.")
+end
+
+local v6, humanoid, humanoidRootPart, snowballs100
+
+local function getParts(inst)
+    local parts = {}
+    if inst:IsA("BasePart") then table.insert(parts, inst) end
+    for _, d in ipairs(inst:GetDescendants()) do
+        if d:IsA("BasePart") then table.insert(parts, d) end
+    end
+    return parts
+end
+
+local function getHandle(inst)
+    if inst:IsA("BasePart") then return inst end
+    return inst:FindFirstChild("Handle") or inst:FindFirstChildWhichIsA("BasePart", true)
+end
+
+local function onCharacter(char)
+    v6 = char
+    humanoid = char:WaitForChild("Humanoid")
+    humanoidRootPart = char:WaitForChild("HumanoidRootPart")
+end
+
+-- ❄️ ЭФФЕКТ ПОПАДАНИЯ
+local function spawnImpactEffect(position, normal)
+    -- 1) Кусочки снега
+    for i = 1, 14 do
+        local chunk = Instance.new("Part")
+        chunk.Shape = Enum.PartType.Ball
+        local s = math.random(2, 5) / 10
+        chunk.Size = Vector3.new(s, s, s)
+        chunk.Material = Enum.Material.Snow
+        chunk.Color = Color3.fromRGB(240, 248, 255)
+        chunk.CanCollide = true
+        chunk.Anchored = false
+        chunk.CFrame = CFrame.new(position)
+        chunk.CustomPhysicalProperties = PhysicalProperties.new(0.3, 0.3, 0.5, 1, 1)
+
+        local randomDir = Vector3.new(
+            math.random() * 2 - 1,
+            math.random() * 1.2,
+            math.random() * 2 - 1
+        ).Unit
+        local dir = (randomDir + normal).Unit
+
+        chunk.AssemblyLinearVelocity = dir * math.random(15, 30)
+        chunk.Parent = workspace
+        debris:AddItem(chunk, math.random(2, 3))
     end
 
-    for index, value in ipairs(p1:GetDescendants()) do
-      if value:IsA("BasePart") then
-        table.insert(v8, value)
-      end
+    -- 2) Облако частиц
+    local fxPart = Instance.new("Part")
+    fxPart.Name = "SnowImpactFX"
+    fxPart.Size = Vector3.new(0.1, 0.1, 0.1)
+    fxPart.Transparency = 1
+    fxPart.Anchored = true
+    fxPart.CanCollide = false
+    fxPart.CFrame = CFrame.new(position)
+    fxPart.Parent = workspace
+
+    local pe = Instance.new("ParticleEmitter")
+    pe.Texture = "rbxasset://textures/particles/snowflake.png"
+    pe.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255))
+    pe.Size = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0.8),
+        NumberSequenceKeypoint.new(1, 0)
+    })
+    pe.Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0.1),
+        NumberSequenceKeypoint.new(0.7, 0.4),
+        NumberSequenceKeypoint.new(1, 1)
+    })
+    pe.Lifetime = NumberRange.new(0.5, 1)
+    pe.Speed = NumberRange.new(5, 12)
+    pe.SpreadAngle = Vector2.new(180, 180)
+    pe.Rate = 0
+    pe.RotSpeed = NumberRange.new(-180, 180)
+    pe.Parent = fxPart
+    pe:Emit(30)
+
+    debris:AddItem(fxPart, 1.5)
+end
+
+local function throwSnowball()
+    if v2 or v1 <= 0 then return end
+    if not v6 or not humanoidRootPart or not humanoid then return end
+    if humanoid.Health <= 0 then return end
+    if not snowballs100 or snowballs100.Parent ~= v6 then return end
+
+    v2 = true
+    v1 -= 1
+    snowballs100.Name = "Snowballs (" .. v1 .. ")"
+
+    local projectile = Instance.new("Model")
+    projectile.Name = "ThrownSnowball"
+
+    for _, p in ipairs(getParts(template)) do
+        local c = p:Clone()
+        for _, child in ipairs(c:GetChildren()) do
+            if child:IsA("JointInstance") or child:IsA("WeldConstraint") or child:IsA("Motor6D") then
+                child:Destroy()
+            end
+        end
+        c.Parent = projectile
     end
 
-    return v8
-  end
-
-  v7 = v4[1]
-
-  function f2(p2)
-    if p2:IsA("BasePart") then
-      return p2
-    end
-
-    return p2:FindFirstChild("Handle") or p2:FindFirstChildWhichIsA("BasePart", true)
-  end
-
-  function f3()
-    snowballs100 = Instance.new("Tool")
-    snowballs100.Name = "Snowballs (100)"
-    snowballs100.RequiresHandle = true
-    snowballs100.CanBeDropped = false
-
-    local clone = v7:Clone()
-    local handle = f2(clone)
-
+    local handle = projectile:FindFirstChild("Handle") or projectile:FindFirstChildWhichIsA("BasePart", true)
     if not handle then
-      warn("Snowball model has no BasePart!")
-      return
+        projectile:Destroy()
+        v1 += 1
+        v2 = false
+        return
     end
-
-    for index2, value2 in ipairs(f1(clone)) do
-      value2.Anchored = false
-      value2.CanCollide = false
-      value2.Massless = true
-
-      if value2 ~= handle then
-        local weldConstraint = Instance.new("WeldConstraint")
-        weldConstraint.Part0 = handle
-        weldConstraint.Part1 = value2
-        weldConstraint.Parent = handle
-      end
-
-      value2.Parent = snowballs100
-    end
-
     handle.Name = "Handle"
-    handle.Parent = snowballs100
 
-    clone:Destroy()
-    snowballs100.Parent = localPlayer:WaitForChild("Backpack")
-  end
+    for _, part in ipairs(getParts(projectile)) do
+        part.Anchored = false
+        part.CanCollide = true
+        part.Massless = false
+        if part ~= handle then
+            local w = Instance.new("WeldConstraint")
+            w.Part0 = handle
+            w.Part1 = part
+            w.Parent = handle
+        end
+    end
 
-  function f4(p3)
-    v6 = p3
-    humanoid = p3:WaitForChild("Humanoid")
-    humanoidRootPart = p3:WaitForChild("HumanoidRootPart")
-  end
+    projectile.PrimaryPart = handle
+    projectile.Parent = workspace
 
-  f4(localPlayer.Character or localPlayer.CharacterAdded:Wait())
+    local cf = humanoidRootPart.CFrame * CFrame.new(0, 0, -3)
+    handle.CFrame = cf
+    handle.AssemblyLinearVelocity = humanoidRootPart.CFrame.LookVector * 85 + Vector3.new(0, 12, 0)
 
-  localPlayer.CharacterAdded:Connect(function(character)
-    f4(character)
+    -- ❄️ Подключаем детект попадания (с задержкой, чтобы не сработало о самого игрока)
+    local alreadyHit = false
+    local thrower = v6
+    task.delay(0.05, function()
+        if not projectile.Parent then return end
+        for _, part in ipairs(getParts(projectile)) do
+            part.Touched:Connect(function(hitPart)
+                if alreadyHit or not projectile.Parent then return end
+                if hitPart:IsDescendantOf(thrower) then return end
+                if hitPart:IsDescendantOf(projectile) then return end
+                alreadyHit = true
+
+                -- Нормаль из направления полёта
+                local vel = part.AssemblyLinearVelocity
+                local normal
+                if vel.Magnitude > 0.1 then
+                    normal = -vel.Unit
+                else
+                    normal = Vector3.new(0, 1, 0)
+                end
+
+                local pos = part.Position
+                projectile:Destroy()
+                spawnImpactEffect(pos, normal)
+            end)
+        end
+    end)
+
+    debris:AddItem(projectile, 8)
+    print("☃️ Осталось снежков:", v1)
+    task.wait(0.4)
+    v2 = false
+end
+
+local function setupTool(tool)
+    if not tool:IsA("Tool") then return end
+    if tool:GetAttribute("SnowballConnected") then return end
+    tool:SetAttribute("SnowballConnected", true)
+    tool.Activated:Connect(throwSnowball)
+end
+
+local function giveTool()
+    for _, child in ipairs(localPlayer.Backpack:GetChildren()) do
+        if child:IsA("Tool") and child.Name:match("^Snowballs") then
+            child:Destroy()
+        end
+    end
+    if snowballs100 then snowballs100:Destroy() end
+
+    local tool = template:Clone()
+    tool.Name = "Snowballs (" .. v1 .. ")"
+    if tool:IsA("Tool") then
+        tool.CanBeDropped = false
+        tool.RequiresHandle = true
+    end
+
+    local h = getHandle(tool)
+    if not h then
+        warn("У снежка нет Handle!")
+        return
+    end
+    h.Name = "Handle"
+
+    for _, part in ipairs(getParts(tool)) do
+        part.CanCollide = false
+        part.Massless = true
+        if part ~= h then
+            local w = Instance.new("WeldConstraint")
+            w.Part0 = h
+            w.Part1 = part
+            w.Parent = h
+        end
+    end
+
+    snowballs100 = tool
+    tool.Parent = localPlayer:WaitForChild("Backpack")
+    setupTool(tool)
+end
+
+onCharacter(localPlayer.Character or localPlayer.CharacterAdded:Wait())
+giveTool()
+
+localPlayer.Backpack.ChildAdded:Connect(setupTool)
+for _, child in ipairs(localPlayer.Backpack:GetChildren()) do
+    setupTool(child)
+end
+
+local function setupCharacter(char)
+    for _, child in ipairs(char:GetChildren()) do
+        setupTool(child)
+    end
+    char.ChildAdded:Connect(setupTool)
+end
+
+if localPlayer.Character then
+    setupCharacter(localPlayer.Character)
+end
+
+localPlayer.CharacterAdded:Connect(function(char)
+    onCharacter(char)
     v1 = 100
     task.wait(1)
-    f3()
-  end)
+    giveTool()
+    setupCharacter(char)
+end)
 
-  function f5()
-    if v2 or v1 <= 0 then
-      return
-    end
-
-    if not v6 or not humanoidRootPart or not humanoid then
-      return
-    end
-
-    if humanoid.Health <= 0 then
-      return
-    end
-
-    if not snowballs100 or snowballs100.Parent ~= v6 then
-      return
-    else
-      v2 = true
-      v1 = v1 - 1
-      snowballs100.Name = "Snowballs (" .. v1 .. ")"
-
-      local clone2 = v7:Clone()
-      clone2.Parent = workspace
-
-      local v9 = f2(clone2)
-
-      if not v9 then
-        clone2:Destroy()
-        v1 = v1 + 1
-        v2 = false
-        return
-      else
-        for index3, value3 in ipairs((f1(clone2))) do
-          value3.Anchored = false
-          value3.CanCollide = true
-          value3.Massless = false
-
-          if value3 ~= v9 then
-            local weldConstraint2 = Instance.new("WeldConstraint")
-            weldConstraint2.Part0 = v9
-            weldConstraint2.Part1 = value3
-            weldConstraint2.Parent = v9
-          end
-        end
-
-        local v10 = humanoidRootPart.CFrame * CFrame.new(0, 0, -3)
-
-        if clone2:IsA("Model") then
-          clone2:PivotTo(v10)
-        else
-          v9.CFrame = v10
-        end
-
-        v9.AssemblyLinearVelocity = humanoidRootPart.CFrame.LookVector * 85
-          + Vector3.new(0, 12, 0)
-
-        debris:AddItem(clone2, 8)
-        print("☃️ Snowballs remaining:", v1)
-        task.wait(0.4)
-        v2 = false
-        return
-      end
-    end
-  end
-
-  local function f6(p4)
-    if not p4:IsA("Tool") then
-      return
-    end
-
-    if p4:GetAttribute("SnowballConnected") then
-      return
-    end
-
-    p4:GetAttributeChangedSignal("SnowballConnected"):Connect(function() end)
-    p4:SetAttribute("SnowballConnected", true)
-    p4.Activated:Connect(f5)
-  end
-
-  f3()
-  localPlayer.Backpack.ChildAdded:Connect(f6)
-
-  for index4, value4 in ipairs(localPlayer.Backpack:GetChildren()) do
-    f6(value4)
-  end
-
-  print("☃️ SNOWBALL SYSTEM READY!")
-  print("You have 100 snowballs!")
-
-  return
-end
+print("☃️ SNOWBALL SYSTEM READY!")
+print("У тебя 100 снежков!")
