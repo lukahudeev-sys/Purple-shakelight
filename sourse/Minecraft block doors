@@ -1,4 +1,4 @@
---[[ Block Placer (Добавлена глазурованная терракота - 16 видов)
+--[[ Block Placer (ПОЛНАЯ ВЕРСИЯ: Стекло, Глина, Шерсть, Глазурь, Лягушки, Доски, Двери)
 ]]
 
 local Players = game:GetService("Players")
@@ -104,6 +104,20 @@ local BLOCKS = {
     { name = "Ochre Froglight", texture = 103636706998048, modelId = 129440245964067, color = Color3.fromRGB(255, 255, 100), glow = Color3.fromRGB(255, 255, 100), size = Vector3.new(4, 4, 4) },
     { name = "Verdant Froglight", texture = 105389479479809, modelId = 132405528702932, color = Color3.fromRGB(100, 255, 100), glow = Color3.fromRGB(100, 255, 100), size = Vector3.new(4, 4, 4) },
     { name = "Pearlescent Froglight", texture = 139777445242380, modelId = 109748476183917, color = Color3.fromRGB(255, 100, 255), glow = Color3.fromRGB(255, 100, 255), size = Vector3.new(4, 4, 4) },
+
+    -- ДОСКИ (Planks)
+    { name = "Acacia Planks", texture = 16595407144, modelId = 138399242024104, color = Color3.fromRGB(186, 99, 53), size = Vector3.new(4, 4, 4) },
+    { name = "Bamboo Planks", texture = 104720180139904, modelId = 90906633905624, color = Color3.fromRGB(193, 175, 83), size = Vector3.new(4, 4, 4) },
+    { name = "Birch Planks", texture = 15839169690, modelId = 108014420654683, color = Color3.fromRGB(216, 202, 144), size = Vector3.new(4, 4, 4) },
+    { name = "Cherry Planks", texture = 105353662685463, modelId = 127894093087630, color = Color3.fromRGB(228, 183, 177), size = Vector3.new(4, 4, 4) },
+    { name = "Crimson Planks", texture = 8678673018, modelId = 105358665045464, color = Color3.fromRGB(101, 49, 71), size = Vector3.new(4, 4, 4) },
+    { name = "Dark Oak Planks", texture = 9790865472, modelId = 70862965390180, color = Color3.fromRGB(66, 43, 21), size = Vector3.new(4, 4, 4) },
+    { name = "Jungle Planks", texture = 16595458894, modelId = 102405607476782, color = Color3.fromRGB(160, 115, 80), size = Vector3.new(4, 4, 4) },
+    { name = "Mangrove Planks", texture = 139457494445607, modelId = 115988050558141, color = Color3.fromRGB(119, 56, 48), size = Vector3.new(4, 4, 4) },
+    { name = "Oak Planks", texture = 9359126646, modelId = 84624508349075, color = Color3.fromRGB(177, 137, 86), size = Vector3.new(4, 4, 4) },
+    { name = "Pale Oak Planks", texture = 80762279111516, modelId = 138515429709446, color = Color3.fromRGB(224, 219, 215), size = Vector3.new(4, 4, 4) },
+    { name = "Spruce Planks", texture = 8187648595, modelId = 121424146546151, color = Color3.fromRGB(114, 84, 49), size = Vector3.new(4, 4, 4) },
+    { name = "Warped Planks", texture = 8678672607, modelId = 101134591913113, color = Color3.fromRGB(43, 105, 100), size = Vector3.new(4, 4, 4) },
 
     -- Двери
     { 
@@ -621,4 +635,4 @@ UIS.InputBegan:Connect(function(input, gp)
     end
 end)
 
-print("[Block Placer] Терракота добавлена. Всего блоков: " .. #BLOCKS)
+print("[Block Placer] Объединенная версия загружена. Всего блоков: " .. #BLOCKS)
