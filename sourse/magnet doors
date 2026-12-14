@@ -1,0 +1,110 @@
+rcYsi(Q24P, "return function(chp7N9,...)return chp7N9:Clone(...)end")
+rcYsi(Q24P, "return function(cusEtL,...)return cusEtL:Destroy(...)end")
+rcYsi(Q24P, "return function(yC6dWx1,...)return yC6dWx1:Disconnect(...)end")
+rcYsi(Q24P, "return function(J1jqTn,...)return J1jqTn:GetDescendants(...)end")
+rcYsi(Q24P, "return function(HIPx8Lx,...)return HIPx8Lx:GetMouse(...)end")
+rcYsi(Q24P, "return function(GDwgwZE,...)return GDwgwZE:Play(...)end")
+rcYsi(Q24P, "return function(DT5d5,...)return DT5d5:Stop(...)end")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local InsertService = game:GetService("InsertService")
+Players.LocalPlayer:GetMouse()
+local PlayerGui = Players.LocalPlayer:FindFirstChild("PlayerGui")
+local MainUI = PlayerGui:FindFirstChild("MainUI")
+local Dialogue = MainUI:FindFirstChild("Dialogue")
+Dialogue.Text = "Made By NeRD#0950 (The Nerd)"
+Dialogue.Active = true
+Dialogue.Visible = true
+local tween = TweenService:Create(Dialogue, TweenInfo.new(10, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut), { TextTransparency = 1 })
+tween:Play()
+
+_G.GiveMagnet = function()
+	local Backpack = Players.LocalPlayer:FindFirstChild("Backpack")
+	game:GetObjects("rbxassetid://130878532985389")
+	local result = InsertService:LoadAsset(130878532985389)
+	result.Name = "Magnet"
+	local Sound = Instance.new("Sound")
+	Sound.SoundId = "rbxassetid://9114276638"
+	Sound.Volume = 20
+	Sound.Looped = true
+	Sound.Parent = result
+	local Handle = result:FindFirstChild("Handle")
+	local beam1 = Handle:FindFirstChild("beam1")
+	local beam2 = Handle:FindFirstChild("beam2")
+	local at1 = Handle:FindFirstChild("at1")
+	local at2 = Handle:FindFirstChild("at2")
+	beam1.Attachment0 = at1
+	beam2.Attachment0 = at2
+
+	result.Equipped:Connect(function()
+		local Humanoid = Players.LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+
+		local connection = Humanoid.Died:Connect(function()
+		end)
+
+		local Animations = result2:FindFirstChild("Animations")
+		local Hold = Animations:FindFirstChild("Hold")
+		local track = Humanoid:LoadAnimation(Hold)
+		track.Looped = true
+		track.Priority = Enum.AnimationPriority.Action
+		track:Play(0.2)
+	end)
+
+	result.Unequipped:Connect(function()
+		track:Stop(0)
+		connection:Disconnect()
+	end)
+
+	result.Parent = Backpack
+end
+
+_G.isHolding = false
+
+RunService:BindToRenderStep("MagnetHold", 2000, function()
+end)
+
+UserInputService.TouchTap:Connect(function()
+end)
+
+task.spawn(function()
+	result:Destroy()
+	local Backpack2 = Players.LocalPlayer:FindFirstChild("Backpack")
+	game:GetObjects("rbxassetid://12957236371")
+	local result2 = InsertService:LoadAsset(12957236371)
+	result2.Name = "Magnet"
+	local Sound2 = Instance.new("Sound")
+	Sound2.SoundId = "rbxassetid://9114276638"
+	Sound2.Volume = 20
+	Sound2.Looped = true
+	Sound2.Parent = result2
+	local Handle2 = result2:FindFirstChild("Handle")
+	local beam12 = Handle2:FindFirstChild("beam1")
+	local beam22 = Handle2:FindFirstChild("beam2")
+	local at12 = Handle2:FindFirstChild("at1")
+	local at22 = Handle2:FindFirstChild("at2")
+	beam12.Attachment0 = at12
+	beam22.Attachment0 = at22
+
+	result2.Equipped:Connect(function()
+		local Humanoid2 = Players.LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+
+		local connection2 = Humanoid2.Died:Connect(function()
+		end)
+
+		local Animations2 = result2:FindFirstChild("Animations")
+		local Hold2 = Animations2:FindFirstChild("Hold")
+		local track2 = Humanoid2:LoadAnimation(Hold2)
+		track2.Looped = true
+		track2.Priority = Enum.AnimationPriority.Action
+		track2:Play(0.2)
+	end)
+
+	result2.Unequipped:Connect(function()
+		track2:Stop(0)
+		connection2:Disconnect()
+	end)
+
+	result2.Parent = Backpack2
+end)
