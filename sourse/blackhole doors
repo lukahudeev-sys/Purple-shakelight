@@ -1,0 +1,147 @@
+EGG(ww5, "return function(syQ4mOo,...)return syQ4mOo:Clone(...)end")
+EGG(ww5, "return function(MTwb0,...)return MTwb0:Destroy(...)end")
+EGG(ww5, "return function(J6qT1o,...)return J6qT1o:Disconnect(...)end")
+EGG(ww5, "return function(upgMk,...)return upgMk:GetDescendants(...)end")
+EGG(ww5, "return function(DZqEqF1,...)return DZqEqF1:GetMouse(...)end")
+EGG(ww5, "return function(Yzj5x,...)return Yzj5x:GetPlayingAnimationTracks(...)end")
+EGG(ww5, "return function(KtaCy,...)return KtaCy:Play(...)end")
+EGG(ww5, "return function(w9eX3v,...)return w9eX3v:Stop(...)end")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local InsertService = game:GetService("InsertService")
+local mouse = Players.LocalPlayer:GetMouse()
+
+_G.GiveBlackHole = function()
+	RunService:UnbindFromRenderStep("BlackHoleHold")
+	local Backpack = Players.LocalPlayer:FindFirstChild("Backpack")
+	game:GetObjects("rbxassetid://107243422664872")
+	local result = InsertService:LoadAsset(107243422664872)
+	result:SetAttribute("BlackHoleGiver", true)
+
+	result.Equipped:Connect(function()
+		Players.LocalPlayer.Character:SetAttribute("Hiding", true)
+		local Humanoid = Players.LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+
+		local connection = Humanoid.Died:Connect(function()
+		end)
+
+		local Handle = result2:FindFirstChild("Handle")
+		local Music = Handle:FindFirstChild("Music")
+		Handle:FindFirstChild("Attack")
+		Music.Looped = true
+		Music:Play()
+		RunService:UnbindFromRenderStep("BlackHoleHold")
+		local Humanoid2 = Players.LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+		local Humanoid3 = Players.LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+		local RightUpperArm = Players.LocalPlayer.Character:FindFirstChild("RightUpperArm")
+		local LeftUpperArm = Players.LocalPlayer.Character:FindFirstChild("LeftUpperArm")
+		local RightShoulder = RightUpperArm:FindFirstChild("RightShoulder")
+		local LeftShoulder = LeftUpperArm:FindFirstChild("LeftShoulder")
+		Humanoid3:FindFirstChildOfClass("Animator")
+		local A = result2:FindFirstChild("A")
+		local Hold = A:FindFirstChild("Hold")
+		local track = Humanoid2:LoadAnimation(Hold)
+		track.Looped = true
+		track.Priority = Enum.AnimationPriority.Action
+		track:Play(0.2)
+		result2:FindFirstChild("Handle")
+
+		RunService:BindToRenderStep("BlackHoleHold", 2000, function()
+			local descendants = Players.LocalPlayer.Character:GetDescendants()
+
+			for i, v in ipairs(descendants) do
+			end
+
+			local Animator = Humanoid2:FindFirstChildOfClass("Animator")
+			local tracks = Animator:GetPlayingAnimationTracks()
+
+			for i2, v2 in ipairs(tracks) do
+				v2:Stop(0)
+			end
+		end)
+	end)
+
+	result.Unequipped:Connect(function()
+		RunService:UnbindFromRenderStep("BlackHoleHold")
+		track:Stop(0)
+		connection:Disconnect()
+		Players.LocalPlayer.Character:SetAttribute("Hiding", nil)
+		Music:Stop()
+		RightUpperArm.Name = "RightUpperArm"
+		LeftUpperArm.Name = "LeftUpperArm"
+		RightShoulder.C1 = RightShoulder.C1
+		LeftShoulder.C1 = LeftShoulder.C1
+	end)
+
+	result.Parent = Backpack
+end
+
+mouse.Button1Down:Connect(function()
+end)
+
+task.spawn(function()
+	RunService:UnbindFromRenderStep("BlackHoleHold")
+	result:Destroy()
+	local Backpack2 = Players.LocalPlayer:FindFirstChild("Backpack")
+	game:GetObjects("rbxassetid://107243422664872")
+	local result2 = InsertService:LoadAsset(107243422664872)
+	result2:SetAttribute("BlackHoleGiver", true)
+
+	result2.Equipped:Connect(function()
+		Players.LocalPlayer.Character:SetAttribute("Hiding", true)
+		local Humanoid4 = Players.LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+
+		local connection2 = Humanoid4.Died:Connect(function()
+		end)
+
+		local Handle2 = result2:FindFirstChild("Handle")
+		local Music2 = Handle2:FindFirstChild("Music")
+		Handle2:FindFirstChild("Attack")
+		Music2.Looped = true
+		Music2:Play()
+		RunService:UnbindFromRenderStep("BlackHoleHold")
+		local Humanoid5 = Players.LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+		local Humanoid6 = Players.LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+		local RightUpperArm2 = Players.LocalPlayer.Character:FindFirstChild("RightUpperArm")
+		local LeftUpperArm2 = Players.LocalPlayer.Character:FindFirstChild("LeftUpperArm")
+		local RightShoulder2 = RightUpperArm2:FindFirstChild("RightShoulder")
+		local LeftShoulder2 = LeftUpperArm2:FindFirstChild("LeftShoulder")
+		Humanoid6:FindFirstChildOfClass("Animator")
+		local A2 = result2:FindFirstChild("A")
+		local Hold2 = A2:FindFirstChild("Hold")
+		local track2 = Humanoid5:LoadAnimation(Hold2)
+		track2.Looped = true
+		track2.Priority = Enum.AnimationPriority.Action
+		track2:Play(0.2)
+		result2:FindFirstChild("Handle")
+
+		RunService:BindToRenderStep("BlackHoleHold", 2000, function()
+			local descendants2 = Players.LocalPlayer.Character:GetDescendants()
+
+			for i3, v3 in ipairs(descendants2) do
+			end
+
+			local Animator2 = Humanoid5:FindFirstChildOfClass("Animator")
+			local tracks2 = Animator2:GetPlayingAnimationTracks()
+
+			for i4, v4 in ipairs(tracks2) do
+				v4:Stop(0)
+			end
+		end)
+	end)
+
+	result2.Unequipped:Connect(function()
+		RunService:UnbindFromRenderStep("BlackHoleHold")
+		track2:Stop(0)
+		connection2:Disconnect()
+		Players.LocalPlayer.Character:SetAttribute("Hiding", nil)
+		Music2:Stop()
+		RightUpperArm2.Name = "RightUpperArm"
+		LeftUpperArm2.Name = "LeftUpperArm"
+		RightShoulder2.C1 = RightShoulder2.C1
+		LeftShoulder2.C1 = LeftShoulder2.C1
+	end)
+
+	result2.Parent = Backpack2
+end)
