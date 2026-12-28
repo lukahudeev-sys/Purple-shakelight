@@ -1,0 +1,2665 @@
+-- ZeroVector: the script this file downloads and runs, as it was written
+local requires = workspace:WaitForChild("CurrentRooms", 100) 
+if not requires then return end
+--!nonstrict
+-- Buddy Tool (client-only, R15). Cầm tool rồi click / chạm để truyền năng lượng.
+local deny = workspace.CurrentRooms
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Debris = game:GetService("Debris")
+local TweenService = game:GetService("TweenService")
+local player = Players.LocalPlayer
+
+local env = (getgenv and getgenv()) or _G
+if env.__BuddyCleanup then env.__BuddyCleanup() end
+
+---------------------------------------------------------------- TIỆN ÍCH
+local V3, CF, ANG = Vector3.new, CFrame.new, CFrame.Angles
+local clamp, rad, sin, cos, pi = math.clamp, math.rad, math.sin, math.cos, math.pi
+local noise = math.noise
+
+local function smooth(u) u = clamp(u, 0, 1); return u * u * u * (u * (u * 6 - 15) + 10) end
+local function lerp(a, b, u) return a + (b - a) * u end
+local function damp(a, b, rate, dt) return a + (b - a) * (1 - math.exp(-rate * dt)) end
+
+---------------------------------------------------------------- HÌNH DÁNG (tọa độ pixel của ảnh mẫu 720x720)
+local CX, CY, PR = 364, 355, 300
+
+local function poly(t)
+	local p = {}
+	for i = 1, #t, 2 do table.insert(p, Vector2.new(t[i], t[i + 1])) end
+	return p
+end
+
+local EYE_L = poly{135,290, 150,240, 175,212, 215,188, 265,190, 305,210, 335,250, 345,295, 335,345, 308,385, 265,405, 215,410, 172,388, 145,348, 132,312}
+local EYE_R = poly{383,258, 405,222, 440,202, 490,198, 530,215, 560,248, 575,292, 584,312, 568,328, 550,360, 515,380, 465,382, 420,366, 395,338, 381,296}
+local MOUTH = poly{212,600, 238,520, 264,455, 298,420, 338,400, 385,396, 432,415, 470,455, 496,510, 518,575, 475,632, 405,660, 320,658, 250,634}
+local PUPIL_L = poly{204,282, 219,271, 224,291, 235,298, 248,292, 250,272, 264,272, 266,298, 253,314, 233,320, 214,310}
+local PUPIL_R = poly{439,274, 456,273, 461,292, 472,300, 483,279, 499,273, 508,292, 500,313, 480,323, 459,321, 444,302}
+
+local function inside(p, x, y)
+	local hit, j = false, #p
+	for i = 1, #p do
+		local a, b = p[i], p[j]
+		if (a.Y > y) ~= (b.Y > y) and x < (b.X - a.X) * (y - a.Y) / (b.Y - a.Y) + a.X then
+			hit = not hit
+		end
+		j = i
+	end
+	return hit
+end
+
+-- Độ sáng tại 1 điểm của khuôn mặt: nền trắng tỏa sáng, viền tối, mép lông xù
+local function shade(x, y)
+	local n1 = noise(x / 17, y / 17, 0.37)
+	local n2 = noise(x / 7, y / 7, 4.2)
+	local jx, jy = x + n1 * 14 + n2 * 9, y + n2 * 14 - n1 * 7
+	if inside(EYE_L, jx, jy) or inside(EYE_R, jx, jy) or inside(MOUTH, jx, jy) then
+		return 5
+	end
+	local q = math.sqrt(((x - 355) / 238) ^ 2 + ((y - 328) / 236) ^ 2)
+	local light = 1 - smooth((q - 0.68) / 0.46)
+	local v = 6 + 232 * light
+	if y < 190 then v *= lerp(0.65, 1, clamp((y - 80) / 110, 0, 1)) end
+	if x > 535 then v *= lerp(1, 0.55, clamp((x - 535) / 70, 0, 1)) end
+	-- vệt cào / lông giữa mắt và miệng
+	local scratch = math.abs(noise(x / 11, y / 23, 9.1))
+	local d = math.sqrt((x - 360) ^ 2 + (y - 385) ^ 2)
+	if d < 120 and scratch < 0.13 then v *= lerp(0.25, 1, d / 120) end
+	v += n2 * 34
+	if (x - 370) ^ 2 + (y - 261) ^ 2 < 80 then v = 25 end -- chấm nhỏ giữa trán
+	return clamp(v, 5, 242)
+end
+
+---------------------------------------------------------------- ÂM THANH
+local MASTER = 1.2 -- âm lượng chung
+local SOUND_DIR = "rbxasset://sounds/"
+
+-- file, vol, pitch, loop, cut (giây), rev (vang), dist (rè)
+local SOUNDS = {
+	portal  = { file = "impact_water.mp3", vol = 0.7, pitch = 0.35, rev = true },
+	fly     = { file = "action_falling.mp3", vol = 0.45, pitch = 0.6, loop = true, rev = true },
+	appear  = { file = "electronicpingshort.wav", vol = 0.35, pitch = 0.45, rev = true },
+	land    = { file = "action_jump_land.mp3", vol = 0.9, pitch = 0.55, rev = true },
+	hum     = { file = "action_falling.mp3", vol = 0.1, pitch = 0.22, loop = true },
+	channel = { file = "action_falling.mp3", vol = 0.6, pitch = 0.4, loop = true, dist = true, rev = true },
+	burst   = { file = "impact_water.mp3", vol = 0.9, pitch = 0.55, dist = true, rev = true },
+	out     = { file = "action_swim.mp3", vol = 0.6, pitch = 0.65, cut = 0.9 },
+	retract = { file = "action_get_up.mp3", vol = 0.6, pitch = 0.6, rev = true },
+	orb     = { file = "electronicpingshort.wav", vol = 0.25, pitch = 0.65, rev = true },
+	sparks  = { file = "electronicpingshort.wav", vol = 0.2, pitch = 1.8 },
+	ripple  = { file = "impact_water.mp3", vol = 0.35, pitch = 1.4, rev = true },
+	pulse   = { file = "action_jump.mp3", vol = 0.55, pitch = 0.35, rev = true },
+	gather  = { file = "action_get_up.mp3", vol = 0.45, pitch = 1.5, rev = true },
+	flick   = { file = "action_jump.mp3", vol = 0.6, pitch = 1.4 },
+	rise    = { file = "action_falling.mp3", vol = 0.55, pitch = 0.5, loop = true, rev = true },
+	poof    = { file = "impact_water.mp3", vol = 0.8, pitch = 0.4, rev = true },
+	blink = { file = "clickfast.wav", vol = 0.4, pitch = 1 },
+}
+
+-- chỉ điền SỐ, ví dụ portal = "123456789". Để "" thì dùng tiếng mặc định
+local IDS = {
+	portal  = "9063726568", -- cổng mở trên cao
+	fly     = "93035214379043", -- gió khi bay xuống (lặp)
+	appear  = "117559480399991", -- hiện hình xong
+	land    = "550210020", -- đáp vào tay
+	hum     = "1840020630", -- ù khi idle (lặp)
+	channel = "111018889043081", -- truyền năng lượng (lặp)
+	burst   = "119573908217733", -- năng lượng dồn vào tay
+	out     = "9119990452", -- xúc tu chui ra
+	retract = "9119990528", -- xúc tu rút vào
+	orb     = "129011474684792", -- tạo quả cầu
+	sparks  = "111746520742705", -- tia lửa
+	ripple  = "9120061266", -- vòng gợn
+	pulse   = "6883650972", -- xung sáng
+	gather  = "135391559170421", -- gom hạt
+	flick   = "98828675055782", -- hất tan hạt
+	rise    = "96370474816150", -- bay lên khi cất (lặp)
+	poof    = "82698870381583", -- tan biến
+	blink = "97989300478199", -- chớp mắt
+}
+
+local function fadeOut(s, time)
+	if not s or not s.Parent then return end
+	TweenService:Create(s, TweenInfo.new(time or 0.3), { Volume = 0 }):Play()
+	Debris:AddItem(s, (time or 0.3) + 0.05)
+end
+
+local function playSound(parent, name)
+	local d = SOUNDS[name]
+	local s = Instance.new("Sound")
+	s.Name = "BuddySFX_" .. name
+	local id = IDS[name]
+local custom = id ~= nil and id ~= ""
+s.SoundId = custom and ("rbxassetid://" .. id) or (SOUND_DIR .. d.file)
+s.Volume = d.vol * MASTER
+s.PlaybackSpeed = custom and 1 or d.pitch
+s.Looped = d.loop == true
+	s.RollOffMaxDistance = 60
+	if d.rev then
+		local r = Instance.new("ReverbSoundEffect")
+		r.DecayTime, r.WetLevel = 2, -6
+		r.Parent = s
+	end
+	if d.dist then
+		local x = Instance.new("DistortionSoundEffect")
+		x.Level = 0.6
+		x.Parent = s
+	end
+	s.Parent = parent
+	s:Play()
+	if d.cut then
+		task.delay(d.cut, fadeOut, s, 0.25)
+	elseif not d.loop then
+		Debris:AddItem(s, 5)
+	end
+	return s
+end
+
+local function loopOn(S, name)
+	S.snd = S.snd or {}
+	if not S.snd[name] and S.buddy then S.snd[name] = playSound(S.buddy.core, name) end
+end
+
+local function loopOff(S, name, time)
+	if S.snd and S.snd[name] then
+		fadeOut(S.snd[name], time)
+		S.snd[name] = nil
+	end
+end
+
+local function stopSounds(S)
+	for name in pairs(S.snd or {}) do loopOff(S, name, 0.15) end
+end
+
+---------------------------------------------------------------- DỰNG MODEL
+local function newPart(parent, size, color, material)
+	local p = Instance.new("Part")
+	p.Size, p.Color, p.Material = size, color, material or Enum.Material.SmoothPlastic
+	p.CanCollide, p.CanTouch, p.CanQuery, p.CastShadow = false, false, false, false
+	p.Massless, p.Anchored = true, false
+	p.Parent = parent
+	return p
+end
+
+local function weld(a, b, c0)
+	local w = Instance.new("Weld")
+	w.Part0, w.Part1, w.C0 = a, b, c0 or CF()
+	w.Parent = b
+	return w
+end
+
+local function emitter(parent, props)
+	local e = Instance.new("ParticleEmitter")
+	for k, v in pairs(props) do e[k] = v end
+	e.Parent = parent
+	return e
+end
+
+local function buildBuddy(radius)
+	local model = Instance.new("Model")
+	model.Name = "BuddyModel"
+
+	local core = newPart(model, V3(1, 1, 1) * radius * 2, Color3.fromRGB(5, 5, 6))
+	core.Shape, core.Anchored, core.Name = Enum.PartType.Ball, true, "Core"
+	model.PrimaryPart = core
+
+	local function tile(base, x, y, step, lift, color, material)
+		local nx, ny = (x - CX) / PR, (CY - y) / PR
+		local s = nx * nx + ny * ny
+		if s > 0.93 then return nil end
+		local nz = math.sqrt(1 - s)
+		local n = V3(nx, ny, -nz)
+		local w = step / PR * radius * 1.18
+		local p = newPart(model, V3(w / math.max(nz, 0.55), w / math.max(nz, 0.55), 0.025), color, material)
+		weld(base, p, CFrame.lookAt(n * radius * lift, n * radius * 2))
+		return p
+	end
+
+	local STEP = 9
+	local count = 0
+	for y = 60, 650, STEP do
+		for x = 70, 660, STEP do
+			local v = shade(x, y)
+			if v > 17 then
+				tile(core, x, y, STEP, 1.002, Color3.fromRGB(v, v, v))
+				count += 1
+				if count % 300 == 0 then task.wait() end
+			end
+		end
+	end
+
+	local pupilRoot = newPart(model, V3(0.05, 0.05, 0.05), Color3.new())
+	pupilRoot.Transparency = 1
+	local pupilWeld = weld(core, pupilRoot)
+	local pupils = {}
+	for y = 270, 325, 4 do
+		for x = 202, 510, 4 do
+			if inside(PUPIL_L, x, y) or inside(PUPIL_R, x, y) then
+				local p = tile(pupilRoot, x, y, 4, 1.022, Color3.fromRGB(235, 235, 235), Enum.Material.Neon)
+				if p then table.insert(pupils, { part = p, y = y }) end
+			end
+		end
+	end
+
+	local light = Instance.new("PointLight")
+	light.Brightness, light.Range, light.Color = 0.35, 5, Color3.fromRGB(220, 220, 225)
+	light.Parent = core
+
+	-- quầng khói đen giống viền mờ trong ảnh
+	emitter(core, {
+		Texture = "rbxasset://textures/particles/smoke_main.dds",
+		Color = ColorSequence.new(Color3.new()), LightEmission = 0,
+		Size = NumberSequence.new(radius * 2.5, radius * 2.8),
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.3, 0.55),
+			NumberSequenceKeypoint.new(1, 1) }),
+		Lifetime = NumberRange.new(0.8, 1.2), Rate = 9, Speed = NumberRange.new(0),
+		Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-25, 25),
+		LockedToPart = true, ZOffset = -radius * 1.6,
+	})
+
+	local burst = emitter(core, {
+		Texture = "rbxasset://textures/particles/sparkles_main.dds",
+		Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(90, 90, 90)),
+		Size = NumberSequence.new(0.35, 0), Lifetime = NumberRange.new(0.2, 0.45),
+		Speed = NumberRange.new(4, 8), SpreadAngle = Vector2.new(180, 180), Drag = 5, Rate = 0,
+	})
+
+	local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
+	a0.Position, a1.Position = V3(0, radius * 0.75, 0), V3(0, -radius * 0.75, 0)
+	a0.Parent, a1.Parent = core, core
+	local trail = Instance.new("Trail")
+	trail.Attachment0, trail.Attachment1 = a0, a1
+	trail.Color = ColorSequence.new(Color3.fromRGB(150, 150, 150), Color3.new())
+	trail.Transparency = NumberSequence.new(0.45, 1)
+	trail.WidthScale = NumberSequence.new(1, 0)
+	trail.Lifetime, trail.Enabled = 0.22, false
+	trail.Parent = core
+
+	return { model = model, core = core, pupils = pupils, pupilWeld = pupilWeld, burst = burst, trail = trail }
+end
+
+---------------------------------------------------------------- CACHE
+local CACHE_VERSION = 1 -- tăng khi đổi thiết kế Buddy
+local USE_SAVEINSTANCE = false
+local DIR = "BuddyCache"
+local templates = env.__BuddyTemplates or {}
+env.__BuddyTemplates = templates
+
+local function wrap(model)
+	local core = model:FindFirstChild("Core")
+	local pupils = {}
+	for _, d in ipairs(model:GetDescendants()) do
+		local y = d:GetAttribute("PupilY")
+		if y then table.insert(pupils, { part = d, y = y }) end
+	end
+	model.PrimaryPart = core
+	return { model = model, core = core, pupils = pupils,
+		pupilWeld = model.PupilRoot:FindFirstChildOfClass("Weld"),
+		burst = core.Burst, trail = core:FindFirstChildOfClass("Trail") }
+end
+
+local function valid(m)
+	if not m:IsA("Model") or m:GetAttribute("CacheVersion") ~= CACHE_VERSION
+		or m:GetAttribute("Count") ~= #m:GetDescendants() then return false end
+	local core, root = m:FindFirstChild("Core"), m:FindFirstChild("PupilRoot")
+	if not (core and root and root:FindFirstChildOfClass("Weld")
+		and core:FindFirstChild("Burst") and core:FindFirstChildOfClass("Trail")) then return false end
+	for _, d in ipairs(m:GetDescendants()) do
+		if d:IsA("Weld") and not (d.Part0 and d.Part1) then return false end
+	end
+	return true
+end
+
+local function loadFile(path)
+	if not (isfile and readfile and isfile(path)) then return nil end
+	local loaders = {
+		function()
+			return game:GetService("SerializationService")
+				:DeserializeInstancesAsync(buffer.fromstring(readfile(path)))
+		end,
+		function() return game:GetObjects((getcustomasset or getsynasset)(path)) end,
+	}
+	for _, load in ipairs(loaders) do
+		local ok, list = pcall(load)
+		if ok and type(list) == "table" then
+			local found
+			for _, obj in ipairs(list) do
+				if not found and valid(obj) then found = obj else obj:Destroy() end
+			end
+			if found then return found end
+		end
+	end
+	return nil
+end
+
+local function saveFile(model, base)
+	if not (writefile and isfile and isfolder and makefolder) then return false end
+	if not isfolder(DIR) then makefolder(DIR) end
+	local ok = pcall(function()
+		local data = game:GetService("SerializationService"):SerializeInstancesAsync({ model })
+		writefile(base .. ".rbxm", buffer.tostring(data))
+	end)
+	if not ok and USE_SAVEINSTANCE and saveinstance then
+		pcall(saveinstance, { Object = model, FilePath = base, IsModel = true, Binary = true })
+	end
+	for _, ext in ipairs({ ".rbxm", ".rbxmx" }) do
+		local success, test = pcall(loadFile, base .. ext)
+		if success and test then test:Destroy() return true end
+	end
+	return false
+end
+
+local function getBuddy(radius)
+	local key = string.format("buddy_v%d_r%d", CACHE_VERSION, math.floor(radius * 1000 + 0.5))
+	if templates[key] then return wrap(templates[key]:Clone()) end
+
+	local base = DIR .. "/" .. key
+	for _, ext in ipairs({ ".rbxm", ".rbxmx" }) do
+		local ok, model = pcall(loadFile, base .. ext)
+		if ok and model then
+			templates[key] = model
+			print("[Buddy] loaded from disk")
+			return wrap(model:Clone())
+		end
+	end
+
+	local buddy = buildBuddy(radius)
+	buddy.burst.Name = "Burst"
+	buddy.pupilWeld.Part1.Name = "PupilRoot"
+	for _, p in ipairs(buddy.pupils) do p.part:SetAttribute("PupilY", p.y) end
+	buddy.model:SetAttribute("CacheVersion", CACHE_VERSION)
+	buddy.model:SetAttribute("Count", #buddy.model:GetDescendants())
+	local template = buddy.model:Clone()
+	templates[key] = template
+	task.spawn(function()
+		local ok, saved = pcall(saveFile, template, base)
+		print("[Buddy] disk cache saved:", ok and saved)
+	end)
+	return buddy
+end
+
+---------------------------------------------------------------- KHỚP (Motor6D hoặc AnimationConstraint)
+local function getRig(char)
+	local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 5)
+	if not hum or hum.RigType ~= Enum.HumanoidRigType.R15 then
+		warn("[Buddy] Cần avatar R15")
+		return nil
+	end
+	local root = char:WaitForChild("HumanoidRootPart", 5)
+	if not root then return nil end
+
+	local names = { "Root", "Waist", "Neck",
+		"LeftShoulder", "LeftElbow", "LeftWrist", "RightShoulder", "RightElbow", "RightWrist" }
+	local joints = {}
+	local deadline = os.clock() + 5
+	repeat
+		for _, d in ipairs(char:GetDescendants()) do
+			if table.find(names, d.Name) and (d:IsA("Motor6D") or d.ClassName == "AnimationConstraint") then
+				local j = { obj = d }
+				if d:IsA("Motor6D") then
+					j.c0, j.c1, j.child = d.C0, d.C1, d.Part1
+				elseif d.Attachment0 and d.Attachment1 then
+					j.c0, j.c1, j.child = d.Attachment0.CFrame, d.Attachment1.CFrame, d.Attachment1.Parent
+				end
+				if j.c0 then joints[d.Name] = j end
+			end
+		end
+		local complete = true
+		for _, n in ipairs(names) do
+			if not joints[n] then complete = false end
+		end
+		if complete then return { char = char, hum = hum, root = root, j = joints } end
+		task.wait(0.1)
+	until os.clock() > deadline or not char.Parent
+	warn("[Buddy] Thiếu khớp R15")
+	return nil
+end
+
+---------------------------------------------------------------- IK 2 ĐỐT CHO TAY
+local function ortho(v, axis)
+	local r = v - axis * v:Dot(axis)
+	if r.Magnitude < 1e-3 then r = axis:Cross(V3(1, 0, 0)) end
+	return r.Unit
+end
+
+local function armIK(rig, side, torsoCF, target)
+	local s, e, w = rig.j[side .. "Shoulder"], rig.j[side .. "Elbow"], rig.j[side .. "Wrist"]
+	local upper = (s.c1:Inverse() * e.c0).Position
+	local fore = (e.c1:Inverse() * w.c0).Position
+	local L1, L2 = upper.Magnitude, fore.Magnitude
+	local t = (torsoCF * s.c0):PointToObjectSpace(target)
+	local A = upper.Y * fore.Y + upper.Z * fore.Z
+	local Bk = upper.Z * fore.Y - upper.Y * fore.Z
+	local M = math.sqrt(A * A + Bk * Bk)
+	local C = (t.Magnitude ^ 2 - L1 * L1 - L2 * L2) / 2 - upper.X * fore.X
+	local bend = math.max(math.atan2(Bk, A) + math.acos(clamp(C / M, -1, 1)), 0)
+	local elbowT = ANG(bend, 0, 0)
+	local reach = (upper + elbowT:VectorToWorldSpace(fore)).Unit
+	local dir = t.Unit
+	local sign = side == "Right" and 1 or -1
+	local ya = ortho(V3(0, 0, 1), reach)
+	local yb = ortho(V3(sign * 0.85, -0.55, 0.3), dir)
+	local from = CFrame.fromMatrix(V3(), reach, ya)
+	local to = CFrame.fromMatrix(V3(), dir, yb)
+	return to * from:Inverse(), elbowT
+end
+
+local function contactDir(sign)
+	return V3(sign * 0.82, -0.45, 0.36).Unit
+end
+
+local function handRotation(sign, n, forward)
+	local fingers = ortho(forward, n)
+	return CFrame.fromMatrix(V3(), n * sign, -fingers)
+end
+
+---------------------------------------------------------------- DARK ENERGY
+local T_CHANNEL = 2
+local EXTRA = 2.5 -- số giây kéo dài thêm (tổng = 2 + EXTRA)
+
+-- mốc diễn biến: giữ ở đoạn truyền năng lượng thêm EXTRA giây
+local function phase(t)
+	return t < 1.2 and t or math.max(1.2, t - EXTRA)
+end
+local SMOKE = "rbxasset://textures/particles/smoke_main.dds"
+local SPARK = "rbxasset://textures/particles/sparkles_main.dds"
+local DARK, EDGE = Color3.fromRGB(6, 3, 10), Color3.fromRGB(38, 22, 58)
+
+local function envelope(t, delay)
+	return smooth((t - (delay or 0)) / 0.45) * (1 - smooth((t - 1.45) / 0.55))
+end
+
+local function puff(parent, list, color, size0, size1, life, speed, rate, alpha, spread, tex)
+	local e = emitter(parent, {
+		Texture = tex or SMOKE, Color = ColorSequence.new(color),
+		LightEmission = 0, LightInfluence = 0,
+		Size = NumberSequence.new(size0, size1),
+		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.15, alpha), NumberSequenceKeypoint.new(1, 1) }),
+		Lifetime = NumberRange.new(life * 0.7, life), Speed = NumberRange.new(speed * 0.5, speed),
+		Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-120, 120),
+		SpreadAngle = Vector2.new(spread, spread), Drag = 2.5,
+		EmissionDirection = Enum.NormalId.Front, Rate = 0,
+	})
+	table.insert(list, { e = e, rate = rate })
+	return e
+end
+
+local function startFX(S)
+	local R, core = S.radius, S.buddy.core
+	local fx = { items = {}, mouth = {}, hands = {}, beams = {} }
+	S.fx = fx
+	local function att(parent, cf)
+		local a = Instance.new("Attachment")
+		a.CFrame = cf or CF()
+		a.Parent = parent
+		table.insert(fx.items, a)
+		return a
+	end
+
+	local nx, ny = 0.013, -0.583 -- tâm miệng
+	local pos = V3(nx, ny, -math.sqrt(1 - nx * nx - ny * ny)) * R * 1.05
+	local mouth = att(core, CFrame.lookAt(pos, pos + V3(0, -0.3, -1)))
+	puff(mouth, fx.mouth, DARK, R * 0.25, R * 0.9, 0.7, 2.4, 40, 0.15, 22)
+	puff(mouth, fx.mouth, EDGE, R * 0.4, R * 1.4, 0.8, 1.5, 18, 0.45, 30)
+	local wisp = puff(mouth, fx.mouth, DARK, R * 0.08, R * 0.3, 0.5, 3.2, 30, 0.25, 35)
+	wisp.Orientation = Enum.ParticleOrientation.VelocityParallel
+	wisp.Squash = NumberSequence.new(1.2)
+
+	for i, side in ipairs({ "Left", "Right" }) do
+		local sign = side == "Right" and 1 or -1
+		local hand = S.rig.j[side .. "Wrist"].child
+		local cloud = att(hand)
+		puff(cloud, fx.hands, DARK, 0.55, 0.1, 0.4, 0.7, 24, 0.3, 180)
+		puff(cloud, fx.hands, EDGE, 0.3, 0.8, 0.45, 0.4, 10, 0.55, 180)
+		puff(cloud, fx.hands, DARK, 0.12, 0, 0.35, 2, 28, 0, 180, SPARK)
+
+		local p0 = V3(-sign * 0.75, -0.45, -0.5).Unit * R
+		for n, width in ipairs({ 0.09, 0.35, 0.55 }) do
+			local a0, a1 = att(core, CF(p0)), att(hand)
+			local b = Instance.new("Beam")
+			b.Attachment0, b.Attachment1 = a0, a1
+			b.FaceCamera, b.Segments, b.LightEmission, b.LightInfluence = true, 20, 0, 0
+			b.Color = ColorSequence.new(n == 3 and EDGE or DARK)
+			b.Transparency = NumberSequence.new(1)
+			if n > 1 then
+				b.Texture, b.TextureMode = SMOKE, Enum.TextureMode.Wrap
+				b.TextureSpeed, b.TextureLength = 1.5 + n * 0.4, 1.2
+			end
+			b.Parent = core
+			table.insert(fx.items, b)
+			table.insert(fx.beams, { b = b, a0 = a0, a1 = a1, p0 = p0, seed = i * 10 + n * 1.37, width = width })
+		end
+	end
+end
+
+local function updateFX(S, t)
+	local fx = S.fx
+	if not fx then return end
+	local p = phase(t)
+	local breath = 0.75 + 0.25 * sin(t * 9)
+	for _, m in ipairs(fx.mouth) do
+		m.e.Rate = m.rate * breath * (p < 0.45 and 0.35 or 1)
+		m.e.Enabled = p < 1.35
+	end
+	for _, h in ipairs(fx.hands) do
+		h.e.Rate = h.rate
+		h.e.Enabled = p > 0.7 and p < 1.6
+	end
+
+	local power = smooth((p - 0.4) / 0.25) * (1 - smooth((p - 1.6) / 0.35))
+	local pulse = math.max(sin(t * pi * 6), 0) ^ 4 * 0.3 + math.exp(-((p - 1.52) / 0.08) ^ 2)
+	local grow = clamp(smooth((p - 0.45) / 0.35), 0.01, 0.97)
+	local vis = 1 - power * 0.85
+	local K = NumberSequenceKeypoint.new
+	for _, s in ipairs(fx.beams) do
+		local q = t * 2.2 + s.seed
+		s.a0.CFrame = CF(s.p0) * ANG(noise(q, 0.5) * 6, noise(q, 3.5) * 6, noise(q, 6.5) * 6)
+		s.a1.CFrame = CF(V3(noise(q, 9.5), noise(q, 12.5), noise(q, 15.5)) * 0.25)
+			* ANG(noise(q, 18.5) * 6, noise(q, 27.5) * 6, noise(q, 30.5) * 6)
+		s.b.CurveSize0, s.b.CurveSize1 = noise(q, 21.5) * 2.4, noise(q, 24.5) * 2.4
+		s.b.Width0 = s.width * (1 + pulse) * power
+		s.b.Width1 = s.width * 0.6 * (1 + pulse) * power
+		s.b.Transparency = NumberSequence.new({ K(0, vis), K(grow, vis), K(grow + 0.02, 1), K(1, 1) })
+	end
+
+	if p >= 1.5 and not fx.popped then
+		fx.popped = true
+		playSound(S.buddy.core, "burst")
+		for _, h in ipairs(fx.hands) do h.e:Emit(8) end
+	end
+end
+
+local function stopFX(S)
+	local fx = S.fx
+	if not fx then return end
+	S.fx = nil
+	for _, inst in ipairs(fx.items) do
+		if inst:IsA("Beam") then
+			inst:Destroy()
+		else
+			for _, e in ipairs(inst:GetChildren()) do
+				if e:IsA("ParticleEmitter") then e.Enabled = false end
+			end
+			Debris:AddItem(inst, 1)
+		end
+	end
+end
+
+---------------------------------------------------------------- ĐỒNG TỬ
+local function resetPupils(S)
+	if not S.shrunk then return end
+	for _, e in ipairs(S.eyes) do
+		e.weld.C0, e.part.Size = e.c0, e.size
+	end
+	S.shrunk = false
+end
+
+local function setPupils(S, scale, jitter)
+	if not S.eyes then
+		local eyes, centers = {}, {}
+		local sum, count = { V3(), V3() }, { 0, 0 }
+		for _, p in ipairs(S.buddy.pupils) do
+			local w = p.part:FindFirstChildOfClass("Weld")
+			local pos = w.C0.Position
+			local i = pos.X > 0 and 1 or 2
+			sum[i] += pos
+			count[i] += 1
+			table.insert(eyes, { part = p.part, weld = w, c0 = w.C0, size = p.part.Size, side = i })
+		end
+		for i = 1, 2 do centers[i] = sum[i] / math.max(count[i], 1) end
+		S.eyes, S.centers = eyes, centers
+	end
+	local gone = scale <= 0.05
+	scale = math.max(scale, 0)
+	for _, e in ipairs(S.eyes) do
+		if gone then e.part.Transparency = 1 end
+		local pos, c = e.c0.Position, S.centers[e.side]
+		local v = (c + (pos - c) * scale + jitter[e.side]).Unit * pos.Magnitude
+		e.weld.C0 = CFrame.lookAt(v, v * 2)
+		e.part.Size = V3(e.size.X * scale, e.size.Y * scale, e.size.Z)
+	end
+	S.shrunk = true
+end
+
+---------------------------------------------------------------- MẮT LÚC IDLE
+local MAX_YAW, MAX_PITCH = 0.11, 0.085
+local rng = Random.new()
+
+local function inLimits(v)
+	local m = Vector2.new(v.X / MAX_YAW, v.Y / MAX_PITCH).Magnitude
+	return m > 1 and v / m or v
+end
+
+local function randomGaze(minR, maxR)
+	local a, r = rng:NextNumber(0, 2 * pi), rng:NextNumber(minR, maxR)
+	return Vector2.new(cos(a) * r * MAX_YAW, sin(a) * r * MAX_PITCH)
+end
+
+local function moveEyes(g, from, to, dur, hold)
+	g.from, g.to, g.t, g.dur, g.hold = from, inLimits(to), 0, dur, hold
+end
+
+local function updateGaze(S, dt)
+	if S.state == "play" then S.gaze = nil return end -- sự kiện xúc tu tự điều khiển mắt
+	if S.state ~= "idle" then
+		S.glance = S.glance:Lerp(Vector2.zero, 1 - math.exp(-12 * dt))
+		S.gaze = nil
+		return
+	end
+	local g = S.gaze
+	if not g then
+		g = { follow = false }
+		moveEyes(g, S.glance, Vector2.zero, 0.25, rng:NextNumber(1, 3.5))
+		S.gaze = g
+	end
+
+	g.t += dt
+	S.glance = g.from:Lerp(g.to, smooth(g.t / g.dur))
+	if g.t < g.dur + g.hold then return end
+
+	local away = g.to.Magnitude > 0.001
+	if g.follow then
+		g.follow = false
+		moveEyes(g, S.glance, randomGaze(0.4, 1), rng:NextNumber(0.1, 0.3), rng:NextNumber(0.3, 1.2))
+	elseif away and rng:NextNumber() < 0.2 then
+		moveEyes(g, S.glance, g.to + randomGaze(0.05, 0.18), rng:NextNumber(0.07, 0.13), rng:NextNumber(0.2, 0.8))
+	elseif away then
+		local pause = rng:NextNumber() < 0.12 and rng:NextNumber(7, 12) or rng:NextNumber(1.5, 5.5)
+		moveEyes(g, S.glance, Vector2.zero, rng:NextNumber(0.18, 0.8), pause)
+	else
+		local roll = rng:NextNumber()
+		if roll < 0.15 then
+			moveEyes(g, S.glance, randomGaze(0.1, 0.25), rng:NextNumber(0.08, 0.16), rng:NextNumber(0.3, 1.2))
+		elseif roll < 0.5 then
+			moveEyes(g, S.glance, randomGaze(0.45, 1), rng:NextNumber(0.11, 0.24), rng:NextNumber(0.35, 1.2))
+		elseif roll < 0.85 then
+			moveEyes(g, S.glance, randomGaze(0.45, 1), rng:NextNumber(0.5, 1.2), rng:NextNumber(0.9, 2.8))
+		else
+			g.follow = true
+			moveEyes(g, S.glance, randomGaze(0.5, 1), rng:NextNumber(0.1, 0.2), rng:NextNumber(0.18, 0.45))
+		end
+	end
+end
+
+---------------------------------------------------------------- TRIỆU HỒI TỪ TRÊN CAO
+local EQ_SPEED = 2.1 -- lớn hơn = nhanh hơn (thời lượng = 3.7 / EQ_SPEED giây)
+local SKY_UP, SKY_FORWARD = 5, 8 -- độ cao trên đầu và độ xa phía trước
+local T_SPAWN, T_LAND, T_END = 0.7, 3.3, 3.7
+local GLOW = Color3.fromRGB(125, 85, 185)
+
+local function findSky(S)
+	local rig, k, R = S.rig, S.k, S.radius
+	local head = rig.char:FindFirstChild("Head")
+	local from = head and head.Position or rig.root.Position + V3(0, 1.5, 0)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { rig.char, S.buddy.model }
+	params.RespectCanCollide = true
+	local function free(origin, dir, want)
+		local hit = workspace:Raycast(origin, dir * (want + R), params)
+		return hit and math.max(hit.Distance - R - 0.2, 0.5) or want
+	end
+	local top = from + V3(0, free(from, V3(0, 1, 0), SKY_UP * k), 0)
+	local look = rig.root.CFrame.LookVector
+	local pos = top + look * free(top, look, SKY_FORWARD * k)
+	return S.restTorso:PointToObjectSpace(rig.root.CFrame:PointToObjectSpace(pos))
+end
+
+local function seq(a, b, c)
+	return NumberSequence.new({ NumberSequenceKeypoint.new(0, a),
+		NumberSequenceKeypoint.new(0.3, b), NumberSequenceKeypoint.new(1, c) })
+end
+
+local function newRing(folder, count, color)
+	local ring = {}
+	for i = 1, count do
+		local p = newPart(folder, V3(0.05, 0.05, 0.05), color, Enum.Material.Neon)
+		p.Anchored, p.Transparency = true, 1
+		ring[i] = p
+	end
+	return ring
+end
+
+local function drawRing(ring, cf, radius, thick, alpha, spin)
+	local n = #ring
+	local length = 2 * pi * radius / n * 0.8
+	for i, p in ipairs(ring) do
+		local a = i / n * 2 * pi + spin
+		p.Size = V3(thick, length, thick)
+		p.CFrame = cf * ANG(0, 0, a) * CF(radius, 0, 0)
+		p.Transparency = alpha
+	end
+end
+
+local function stopSummon(S, soft)
+	local fx = S.summon
+	if not fx then return end
+	S.summon = nil
+	for _, r in ipairs(fx.reveal) do r.part.LocalTransparencyModifier = 0 end
+	for _, h in ipairs(fx.hidden) do h.obj.Enabled = h.was end
+	S.buddy.trail.Enabled = false
+	for _, obj in ipairs(fx.items) do
+		if soft then
+			for _, d in ipairs(obj:GetDescendants()) do
+				if d:IsA("ParticleEmitter") then d.Enabled = false
+				elseif d:IsA("Trail") then d.Enabled = false
+				elseif d:IsA("PointLight") then d.Enabled = false
+				elseif d:IsA("BasePart") then d.Transparency = 1 end
+			end
+			if obj:IsA("BasePart") then obj.Transparency = 1 end
+			Debris:AddItem(obj, 1.6)
+		else
+			obj:Destroy()
+		end
+	end
+end
+
+local function startSummon(S)
+	local R, k, core = S.radius, S.k, S.buddy.core
+	local fx = { items = {}, reveal = {}, hidden = {}, wisps = {}, pulses = 0 }
+	S.summon = fx
+
+	for _, d in ipairs(S.buddy.model:GetDescendants()) do
+		if d:IsA("BasePart") then
+			d.LocalTransparencyModifier = 1
+			table.insert(fx.reveal, { part = d, at = math.random(), now = 1 })
+		elseif (d:IsA("ParticleEmitter") and d ~= S.buddy.burst) or d:IsA("PointLight") then
+			table.insert(fx.hidden, { obj = d, was = d.Enabled })
+			d.Enabled = false
+		end
+	end
+
+	local folder = Instance.new("Folder")
+	folder.Name = "BuddySummonFX"
+	folder.Parent = workspace
+	table.insert(fx.items, folder)
+
+	local function onCore()
+		local a = Instance.new("Attachment")
+		a.Parent = core
+		table.insert(fx.items, a)
+		return a
+	end
+	local function particles(parent, texture, color, size, alpha, life, speed, rate, extra)
+		local props = {
+			Texture = texture, Color = ColorSequence.new(color), Size = size, Transparency = alpha,
+			Lifetime = NumberRange.new(life * 0.6, life), Speed = NumberRange.new(speed * 0.4, speed),
+			Rate = rate, SpreadAngle = Vector2.new(180, 180), Drag = 1.5,
+			Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-60, 60),
+			LightInfluence = 0, LightEmission = 0, Enabled = false,
+		}
+		for key, v in pairs(extra or {}) do props[key] = v end
+		return emitter(parent, props)
+	end
+
+	local a = onCore()
+	fx.motes = particles(a, SMOKE, DARK, seq(R * 0.1, R * 0.28, 0), seq(1, 0.15, 1), 1.1, 1.4, 35)
+	fx.sparks = particles(a, SPARK, GLOW, seq(0.05, 0.16 * k, 0), seq(1, 0.1, 1), 1.3, 1.8, 14,
+		{ LightEmission = 0.8, Acceleration = V3(0, 0.8, 0) })
+	fx.mist = particles(a, SMOKE, EDGE, seq(R * 0.8, R * 1.8, R * 2.4), seq(1, 0.72, 1), 1.4, 0.5, 9,
+		{ ZOffset = -R })
+
+	-- hạt bị hút vào tâm lúc hiện hình
+	local shell = newPart(folder, V3(1, 1, 1) * R * 6, DARK)
+	shell.Anchored, shell.Transparency = true, 1
+	fx.shell = shell
+	fx.gather = particles(shell, SPARK, GLOW, seq(0, 0.25 * k, 0), seq(1, 0.1, 1), 0.55, R * 6, 90,
+		{ Shape = Enum.ParticleEmitterShape.Sphere, ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface,
+			ShapeInOut = Enum.ParticleEmitterShapeInOut.Inward, LightEmission = 0.7,
+			SpreadAngle = Vector2.zero, Drag = 0, Lifetime = NumberRange.new(0.45),
+			Speed = NumberRange.new(R * 6) })
+
+	-- lớp gợn không khí quanh Buddy
+	local aura = newPart(folder, V3(1, 1, 1) * R * 2.3, GLOW, Enum.Material.ForceField)
+	aura.Shape, aura.Anchored, aura.Transparency = Enum.PartType.Ball, true, 1
+	fx.aura = aura
+
+	for i = 1, 3 do
+		local p = newPart(folder, V3(0.05, 0.05, 0.05), DARK)
+		p.Anchored, p.Transparency = true, 1
+		local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
+		a0.Position, a1.Position = V3(0, 0.07 * k, 0), V3(0, -0.07 * k, 0)
+		a0.Parent, a1.Parent = p, p
+		local tr = Instance.new("Trail")
+		tr.Attachment0, tr.Attachment1 = a0, a1
+		tr.Color = ColorSequence.new(GLOW, DARK)
+		tr.Transparency = NumberSequence.new(0.25, 1)
+		tr.WidthScale = NumberSequence.new(1, 0)
+		tr.Lifetime, tr.FaceCamera, tr.LightInfluence, tr.Enabled = 0.55, true, 0, false
+		tr.Parent = p
+		fx.wisps[i] = { part = p, trail = tr, seed = i * 2 * pi / 3 }
+	end
+
+	local light = Instance.new("PointLight")
+	light.Color, light.Brightness, light.Range = GLOW, 0, 9 * k
+	light.Parent = onCore()
+	fx.light = light
+
+	fx.portal = newRing(folder, 28, GLOW)
+	fx.wave = newRing(folder, 32, GLOW)
+end
+
+local function updateSummon(S, t, ball, headPos)
+	local fx = S.summon
+	if not fx then return end
+	local R, root = S.radius, S.rig.root.CFrame
+	local pos = root:PointToWorldSpace(ball)
+	local facing = CFrame.lookAt(pos, root:PointToWorldSpace(headPos))
+
+	-- hiện hình từng mảnh
+	local prog = smooth((t - 0.12) / (T_SPAWN + 0.1)) * 1.25
+	for _, r in ipairs(fx.reveal) do
+		local v = 1 - clamp((prog - r.at) / 0.25, 0, 1)
+		if v ~= r.now then r.now, r.part.LocalTransparencyModifier = v, v end
+	end
+	if t >= T_SPAWN then
+		for _, h in ipairs(fx.hidden) do h.obj.Enabled = h.was end
+	end
+	if t >= T_SPAWN and not fx.chimed then
+		fx.chimed = true
+		playSound(S.buddy.core, "appear")
+	end
+
+	local flying = t < T_LAND
+	fx.shell.CFrame = CF(pos)
+	fx.gather.Enabled = t < T_SPAWN
+	fx.motes.Enabled = flying
+	fx.sparks.Enabled = t > 0.3 and flying
+	fx.mist.Enabled = t > 0.2 and t < 2.9
+	S.buddy.trail.Enabled = t > T_SPAWN and t < 3
+
+	local live = smooth(t / 0.5) * (1 - smooth((t - T_LAND) / (T_END - T_LAND)))
+	fx.aura.CFrame = CF(pos) * ANG(t * 0.7, t * 1.1, 0)
+	fx.aura.Size = V3(1, 1, 1) * R * (2.3 + sin(t * 5) * 0.12)
+	fx.aura.Transparency = 1 - 0.45 * live
+
+	local orbit = R * (1.35 + 1.2 * (1 - smooth(t / 1.2)))
+	for i, w in ipairs(fx.wisps) do
+		local a = t * (3.2 + i * 0.35) + w.seed
+		local offset = ANG(i * 1.1, i * 2.1 + t * 0.4, 0) * V3(cos(a) * orbit, 0, sin(a) * orbit)
+		w.part.CFrame = CF(pos + offset)
+		w.trail.Enabled = t > 0.15 and t < 3.05
+	end
+
+	local flash = math.exp(-((t - T_LAND) / 0.12) ^ 2)
+	fx.light.Brightness = 0.8 * live + 1.2 * flash
+
+	-- cổng triệu hồi ở điểm xuất hiện
+	local open = smooth(t / 0.45) * (1 - smooth((t - 0.85) / 0.55))
+	local sky = root:PointToWorldSpace(S.skyNow)
+	drawRing(fx.portal, CFrame.lookAt(sky, root:PointToWorldSpace(headPos)) * CF(0, 0, R * 0.6),
+		R * (0.4 + 1.5 * open), 0.09 * S.k, 1 - 0.8 * open, t * 2.5)
+
+	-- sóng năng lượng: 2 nhịp nhẹ khi đang rơi, 1 nhịp lớn khi chạm tay
+	local start, size, dur = 1.5, 1.8, 0.45
+	if t >= 2.3 then start = 2.3 end
+	if t >= T_LAND then start, size, dur = T_LAND, 3.4, T_END - T_LAND end
+	local w = (t - start) / dur
+	if w >= 0 and w < 1 then
+		local out = 1 - (1 - w) ^ 3
+		drawRing(fx.wave, facing, R * (1 + (size - 1) * out), 0.07 * S.k * (1 - w) + 0.01,
+			0.25 + 0.75 * w, t)
+	else
+		drawRing(fx.wave, facing, R, 0.01, 1, 0)
+	end
+
+	if t >= T_LAND and not fx.landed then
+		fx.landed = true
+		playSound(S.buddy.core, "land")
+		loopOff(S, "fly", 0.25)
+		S.buddy.burst:Emit(28)
+		fx.motes:Emit(20)
+		fx.sparks:Emit(16)
+	end
+end
+
+---------------------------------------------------------------- DESPAWN ĐỘC LẬP (không phụ thuộc Tool)
+local D_TOTAL, D_END = 3.5, 5.2 -- 3.5s animation, sau đó chờ hạt tan hết
+local despawning = {} -- [folder] = hàm dọn ngay
+
+local function startDespawn(buddy, startCF, fade, k, R, char, playerPos)
+	local model, core = buddy.model, buddy.core
+	local container = workspace:FindFirstChild("BuddyEffects")
+	if not container then
+		container = Instance.new("Folder")
+		container.Name = "BuddyEffects"
+		container.Parent = workspace
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "Despawn"
+	folder.Parent = container
+	model.Parent = folder
+
+	local conn
+	local function kill()
+		if conn then conn:Disconnect() conn = nil end
+		despawning[folder] = nil
+		folder:Destroy()
+		if container.Parent and #container:GetChildren() == 0 then container:Destroy() end
+	end
+	despawning[folder] = kill
+
+	local wind = playSound(core, "rise")
+	TweenService:Create(wind, TweenInfo.new(2), { PlaybackSpeed = 1.3 }):Play()
+
+	-- từng mảnh tan ở một thời điểm khác nhau
+	local parts, halo, lights = {}, {}, {}
+	for _, d in ipairs(model:GetDescendants()) do
+		if d:IsA("BasePart") then
+			local v = fade[d] or 0
+			d.LocalTransparencyModifier = v
+			table.insert(parts, { part = d, from = v, now = v, at = math.random() })
+		elseif d:IsA("ParticleEmitter") and d ~= buddy.burst then
+			table.insert(halo, d)
+		elseif d:IsA("PointLight") then
+			table.insert(lights, { l = d, b = d.Brightness })
+		end
+	end
+
+	local emitters = {}
+	local function particles(color, size, alpha, life, speed, rate, extra, tex)
+		local a = Instance.new("Attachment")
+		a.Parent = core
+		local props = {
+			Texture = tex or SMOKE, Color = ColorSequence.new(color), Size = size, Transparency = alpha,
+			Lifetime = NumberRange.new(life * 0.5, life), Speed = NumberRange.new(speed * 0.3, speed),
+			Rate = rate, SpreadAngle = Vector2.new(180, 180), Drag = 1.2,
+			Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-90, 90),
+			LightInfluence = 0, LightEmission = 0, Enabled = true,
+		}
+		for key, v in pairs(extra or {}) do props[key] = v end
+		local e = emitter(a, props)
+		table.insert(emitters, { e = e, rate = rate })
+		return e
+	end
+	particles(DARK, seq(R * 0.15, R * 0.3, 0), seq(1, 0.1, 1), 1.3, 1.5, 34,
+		{ Acceleration = V3(0, -3, 0) })
+	particles(EDGE, seq(R * 0.5, R * 1.3, R * 2), seq(1, 0.5, 1), 1.6, 0.7, 16,
+		{ Acceleration = V3(0, -1.5, 0), ZOffset = -R })
+	particles(DARK, seq(R * 0.2, R * 0.55, 0.05), seq(1, 0.25, 1), 0.9, 2.2, 14,
+		{ Acceleration = V3(0, -5, 0), Orientation = Enum.ParticleOrientation.VelocityParallel,
+			Squash = NumberSequence.new(1.4) })
+	particles(GLOW, seq(0.08 * k, 0.16 * k, 0), seq(1, 0.1, 1), 1.1, 3, 12,
+		{ LightEmission = 0.8, Acceleration = V3(0, -2, 0) }, SPARK)
+
+	local aura = newPart(folder, V3(1, 1, 1) * R * 2.3, GLOW, Enum.Material.ForceField)
+	aura.Shape, aura.Anchored, aura.Transparency = Enum.PartType.Ball, true, 1
+	aura.CFrame = startCF
+
+	local strands = {}
+	for i = 1, 3 do
+		local a = Instance.new("Part")
+		a.Size, a.Transparency, a.Anchored = V3(0.05, 0.05, 0.05), 1, true
+		a.CanCollide, a.CanTouch, a.CanQuery, a.CastShadow = false, false, false, false
+		a.CFrame = startCF
+		local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
+		a0.Position, a1.Position = V3(0, 0.05 * k, 0), V3(0, -0.05 * k, 0)
+		a0.Parent, a1.Parent = a, a
+		local tr = Instance.new("Trail")
+		tr.Attachment0, tr.Attachment1 = a0, a1
+		tr.Color = ColorSequence.new(GLOW, DARK)
+		tr.Transparency = NumberSequence.new(0.2, 1)
+		tr.WidthScale = NumberSequence.new(1, 0)
+		tr.Lifetime, tr.FaceCamera, tr.LightInfluence, tr.Enabled = 0.4, true, 0, false
+		tr.Parent = a
+		a.Parent = folder
+		strands[i] = { part = a, trail = tr, seed = i * 2 * pi / 3 }
+	end
+
+	local sweep = newRing(folder, 24, GLOW)
+	local wave = newRing(folder, 32, GLOW)
+	buddy.trail.Enabled = true
+
+	-- độ cao bay lên (dừng dưới trần nếu phòng thấp)
+	local origin, rotation = startCF.Position, startCF.Rotation
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { char, container }
+	params.RespectCanCollide = true
+	local height = 12 * k
+	local hit = workspace:Raycast(origin, V3(0, height + R, 0), params)
+	if hit then height = math.max(hit.Distance - R - 0.2, 1) end
+	local flat = (origin - playerPos) * V3(1, 0, 1)
+	local away = flat.Magnitude > 0.1 and flat.Unit or V3(0, 0, 0)
+	local side = away:Cross(V3(0, 1, 0))
+
+	local t, popped = 0, false
+	local function update(dt)
+		if not (folder.Parent and core.Parent) then kill() return end
+		t += math.min(dt, 1 / 20) * 1.5
+		if t >= D_END then kill() return end
+
+		local u = clamp(t / D_TOTAL, 0, 1)
+		local free = smooth(t / 0.9)
+		local pos = origin
+			+ V3(0, height * u ^ 2.3 + 0.35 * k * smooth(t / 0.7), 0)
+			+ away * (2.5 * k * smooth(u))
+			+ side * (sin(t * 2.2) * 0.35 * k * free)
+			+ V3(0, sin(t * 3.1) * 0.1 * k * free, 0)
+		local cf = CF(pos) * rotation * ANG(sin(t * 1.7) * 0.16 * free,
+			sin(t * 1.2) * 0.35 * free, sin(t * 2.3) * 0.18 * free)
+		core.CFrame = cf
+
+		local prog = smooth((t - 1.6) / 1.6) * 1.3
+		for _, s in ipairs(parts) do
+			local v = math.max(s.from, clamp((prog - s.at) / 0.3, 0, 1))
+			if v ~= s.now then s.now, s.part.LocalTransparencyModifier = v, v end
+		end
+
+		-- khói dày dần rồi tắt từ từ
+		local amount = (0.4 + 0.6 * smooth(t / 2.2)) * (1 - smooth((t - 2.9) / 0.5))
+		for _, s in ipairs(emitters) do
+			s.e.Rate = s.rate * amount * 1.4
+			s.e.Enabled = t < 3.3
+		end
+		if t > 2.6 then
+			for _, e in ipairs(halo) do e.Enabled = false end
+			buddy.trail.Enabled = false
+		end
+		local flash = math.exp(-((t - 3) / 0.15) ^ 2)
+		for _, s in ipairs(lights) do
+			s.l.Brightness = s.b * (1 - smooth((t - 2) / 1.3)) + 1.2 * flash
+		end
+
+		aura.CFrame = CF(pos) * ANG(t * 0.8, t * 1.3, 0)
+		aura.Size = V3(1, 1, 1) * R * (2.3 + sin(t * 6) * 0.15 + smooth((t - 2.5) / 0.8))
+		aura.Transparency = 1 - 0.45 * free * (1 - smooth((t - 2.6) / 0.7))
+
+		for i, w in ipairs(strands) do
+			local a = t * (4 + i * 0.4) + w.seed
+			local orbit = R * (1.2 + 0.15 * sin(t * 3 + i))
+			w.part.CFrame = CF(pos + ANG(i * 1.2, i * 2 + t * 0.5, 0) * V3(cos(a) * orbit, 0, sin(a) * orbit))
+			w.trail.Enabled = t > 0.15 and t < 2.6
+		end
+
+		-- xung năng lượng quét dọc thân
+		local q = ((t - 0.4) % 0.8) / 0.55
+		if t > 0.4 and t < 2.6 and q < 1 then
+			local y = R * (q * 2 - 1)
+			local radius = math.sqrt(math.max(R * R - y * y, 0)) * 1.1 + 0.05
+			drawRing(sweep, CF(pos + V3(0, y, 0)) * ANG(pi / 2, 0, 0), radius, 0.05 * k,
+				1 - 0.65 * sin(q * pi), t * 2)
+		else
+			drawRing(sweep, cf, R, 0.01, 1, 0)
+		end
+
+		local w = (t - 3) / 0.5
+		if w >= 0 and w < 1 then
+			local out = 1 - (1 - w) ^ 3
+			drawRing(wave, CFrame.lookAt(pos, playerPos), R * (0.8 + 3 * out),
+				0.1 * k * (1 - w) + 0.01, 0.2 + 0.8 * w, t)
+		else
+			drawRing(wave, cf, R, 0.01, 1, 0)
+		end
+
+		if t >= 3 and not popped then
+			popped = true
+			fadeOut(wind, 0.3)
+			playSound(core, "poof")
+			buddy.burst:Emit(30)
+			for _, s in ipairs(emitters) do s.e:Emit(10) end
+		end
+	end
+
+	conn = RunService.PreSimulation:Connect(function(dt)
+		local ok, err = pcall(update, dt)
+		if not ok then warn("[Buddy despawn]", err); kill() end
+	end)
+end
+
+---------------------------------------------------------------- IDLE ĐẶC BIỆT: ĐÙA VỚI XÚC TU
+local PLAY_WAIT_MIN, PLAY_WAIT_MAX = 5, 7 -- số giây idle giữa hai lần
+local PLAY_CHANCE = 0.4 -- xác suất xảy ra khi tới lượt
+local PLAY_SHIFT = V3(-0.55, 0.05, 0) -- Buddy lệch sang trái bao xa
+local PLAY_TIME = 4 -- số giây đùa nghịch
+local T_OUT, T_GROWN = 0.45, 1.25 -- xúc tu chui ra
+local T_RETRACT = T_GROWN + PLAY_TIME
+local T_PLAY_END = T_RETRACT + 1.35
+local SEGMENTS = 36
+local SKIN, SUCKER = Color3.fromRGB(9, 6, 14), Color3.fromRGB(52, 32, 76)
+
+-- dáng xúc tu trong không gian của Buddy (đơn vị = bán kính).
+-- -X là phía bên phải người chơi, -Z là phía mặt Buddy
+local POSES = {
+	{ name = "sway_hi", p2 = V3(-2.1, 1.4, 0), p3 = V3(-1.8, 0.9, -0.8), curl = 1.2, wave = 0.16 },
+	{ name = "sway_lo", p2 = V3(-2.2, 0.1, 0), p3 = V3(-1.7, -0.6, -0.9), curl = -1.2, wave = 0.16 },
+	{ name = "curl", p2 = V3(-2.1, 1, -0.2), p3 = V3(-1.7, 0.2, -0.9), curl = 4.8, wave = 0.05 },
+	{ name = "spiral", p2 = V3(-2.3, 1.2, -0.2), p3 = V3(-2, 0.3, -0.8), curl = 7.5, wave = 0.02 },
+	{ name = "loop", p2 = V3(-1.3, 2.1, -0.4), p3 = V3(-0.6, 1.3, -1.1), curl = 6, wave = 0.04 },
+	{ name = "wrap", p2 = V3(-1.9, -0.5, -1.3), p3 = V3(0.5, -0.8, -1.35), curl = 1, wave = 0.03 },
+	{ name = "point_up", p2 = V3(-1.4, 1.2, 0), p3 = V3(-1.3, 2, -0.6), curl = 0, wave = 0.03 },
+	{ name = "point_out", p2 = V3(-1.8, 0.4, -0.2), p3 = V3(-2.7, 0.4, -0.7), curl = -0.3, wave = 0.03 },
+	{ name = "peek", p2 = V3(-1.6, 1.1, -0.9), p3 = V3(-0.9, 0.55, -1.5), curl = 2.2, wave = 0.07 },
+}
+local ABILITIES = { "orb", "sparks", "ripple", "pulse", "gather" }
+
+local function stopPlay(S, soft)
+	local pl = S.play
+	if not pl then return end
+	if soft then
+		pl.cancel = pl.cancel or pl.t
+		return
+	end
+	S.play = nil
+	RunService:UnbindFromRenderStep("BuddyTentacle")
+	for _, obj in ipairs(pl.items) do obj:Destroy() end
+end
+
+local function startPlay(S)
+	local R, k, core = S.radius, S.k, S.buddy.core
+	local folder = Instance.new("Folder")
+	folder.Name = "BuddyTentacle"
+	local pl = { t = 0, items = { folder }, segs = {}, dots = {}, grow = 0, nextPose = 0, pose = POSES[1],
+		p2 = V3(-0.6, 0.6, 1.8), p3 = V3(-0.8, 0.3, 1.6), v2 = V3(), v3 = V3(), curl = 0, vcurl = 0,
+		nextLook = 1.8, lookPlayer = 0, seed = rng:NextNumber(0, 100) }
+	S.play = pl
+
+	-- part anchored + BulkMoveTo: rẻ hơn nhiều so với đổi Weld.C0 trên model hàng nghìn part
+	local moving, locals, world = {}, {}, {}
+	pl.locals = locals
+	local function piece(shape, color)
+		local part = newPart(folder, V3(0.05, 0.05, 0.05), color)
+		part.Shape, part.Transparency, part.Reflectance = shape, 1, 0.06
+		part.Anchored = true
+		table.insert(moving, part)
+		table.insert(locals, CF())
+		return part, #moving
+	end
+	for i = 1, SEGMENTS do
+		local s = {}
+		s.tube, s.tubeI = piece(Enum.PartType.Cylinder, SKIN)
+		s.ball, s.ballI = piece(Enum.PartType.Ball, SKIN)
+		if i % 3 == 0 and i < SEGMENTS - 2 then s.spot, s.spotI = piece(Enum.PartType.Ball, SUCKER) end
+		pl.segs[i] = s
+	end
+	folder.Parent = workspace
+	RunService:BindToRenderStep("BuddyTentacle", Enum.RenderPriority.Camera.Value + 2, function()
+		local base = core.CFrame
+		for i, cf in ipairs(locals) do world[i] = base * cf end
+		workspace:BulkMoveTo(moving, world, Enum.BulkMoveMode.FireCFrameChanged)
+	end)
+
+	-- chọn 2 phép khác nhau
+	local bag = table.clone(ABILITIES)
+	pl.casts = {
+		{ kind = table.remove(bag, rng:NextInteger(1, #bag)), at = T_GROWN + rng:NextNumber(0.3, 0.8) },
+		{ kind = table.remove(bag, rng:NextInteger(1, #bag)), at = T_GROWN + rng:NextNumber(2.2, 2.6) },
+	}
+
+	local function att()
+		local a = Instance.new("Attachment")
+		a.Parent = core
+		table.insert(pl.items, a)
+		return a
+	end
+	local function fxEmitter(a, tex, color, size, speed, life)
+		return emitter(a, {
+			Texture = tex, Color = ColorSequence.new(color), Size = seq(0, size, 0),
+			Transparency = seq(1, 0.15, 1), Lifetime = NumberRange.new(life * 0.6, life),
+			Speed = NumberRange.new(speed * 0.4, speed), SpreadAngle = Vector2.new(180, 180),
+			Drag = 3, Rate = 0, LightInfluence = 0, LightEmission = color == GLOW and 0.7 or 0,
+		})
+	end
+	pl.fxAtt = att()
+	pl.spark = fxEmitter(pl.fxAtt, SPARK, GLOW, 0.14 * k, 1.6, 0.6)
+	pl.smoke = fxEmitter(pl.fxAtt, SMOKE, DARK, 0.3 * k, 0.7, 0.8)
+	local light = Instance.new("PointLight")
+	light.Color, light.Brightness, light.Range = GLOW, 0, 5 * k
+	light.Parent = pl.fxAtt
+	pl.light = light
+
+	pl.orb = newPart(folder, V3(0.05, 0.05, 0.05), DARK)
+	pl.orb.Shape, pl.orb.Anchored, pl.orb.Transparency = Enum.PartType.Ball, true, 1
+	pl.ring = newRing(folder, 24, GLOW)
+	for i = 1, 8 do
+		local d = newPart(folder, V3(0.05, 0.05, 0.05), GLOW, Enum.Material.Neon)
+		d.Shape, d.Anchored, d.Transparency = Enum.PartType.Ball, true, 1
+		pl.dots[i] = d
+	end
+end
+
+-- làm tròn kích thước và chỉ ghi khi thật sự đổi (đổi Size là thao tác nặng)
+local function resize(part, x, d)
+	local size = V3(x, d, d)
+	if part.Size ~= size then part.Size = size end
+end
+
+local function snap(v, step)
+	return math.max(math.floor(v / step + 0.5) * step, 0.05)
+end
+
+local function sample(points, u)
+	local x = clamp(u, 0, 1) * (#points - 1) + 1
+	local i = math.min(math.floor(x), #points - 1)
+	return points[i]:Lerp(points[i + 1], x - i)
+end
+
+local function spring(value, vel, goal, dt)
+	vel = (vel + (goal - value) * (38 * dt)) * math.exp(-8.5 * dt)
+	return value + vel * dt, vel
+end
+
+local function updatePlay(S, dt)
+	local pl = S.play
+	if not pl then return end
+	pl.t += dt
+	local t, R, k, core = pl.t, S.radius, S.k, S.buddy.core
+
+	local grow = smooth((t - T_OUT) / (T_GROWN - T_OUT)) * (1 - smooth((t - T_RETRACT) / 0.8))
+	if pl.cancel then
+		grow = pl.grow * math.exp(-14 * dt)
+		if t - pl.cancel > 0.3 then stopPlay(S) return end
+	elseif t >= T_PLAY_END then
+		stopPlay(S)
+		return
+	end
+	if not pl.cancel then
+		if t >= T_OUT and not pl.sOut then pl.sOut = true; playSound(core, "out") end
+		if t >= T_RETRACT and not pl.sIn then pl.sIn = true; playSound(core, "retract") end
+	end
+	pl.grow = grow
+
+	-- đổi dáng ngẫu nhiên, đôi khi dừng lại rồi giật nhẹ
+	if t >= T_GROWN - 0.4 and t < T_RETRACT and t >= pl.nextPose then
+		local pose
+		repeat pose = POSES[rng:NextInteger(1, #POSES)] until pose ~= pl.pose
+		pl.pose = pose
+		pl.nextPose = t + rng:NextNumber(0.55, 1.25)
+		if rng:NextNumber() < 0.3 then
+			pl.twitchAt = t + rng:NextNumber(0.35, 0.6)
+			pl.nextPose += 0.35
+		end
+	end
+	if pl.twitchAt and t >= pl.twitchAt then
+		pl.twitchAt = nil
+		pl.v3 += V3(rng:NextNumber(-3, 1), rng:NextNumber(-3, 3), rng:NextNumber(-1, 1))
+		pl.vcurl += rng:NextNumber(-8, 8)
+	end
+
+	local pose = pl.pose
+	local goal2, goal3, goalCurl = pose.p2, pose.p3, pose.curl
+	if t >= T_RETRACT then goal2, goal3, goalCurl = V3(-0.9, 0.8, 1.7), V3(-0.8, 0.2, 1.5), 2 end
+	pl.p2, pl.v2 = spring(pl.p2, pl.v2, goal2, dt)
+	pl.p3, pl.v3 = spring(pl.p3, pl.v3, goal3, dt)
+	pl.curl, pl.vcurl = spring(pl.curl, pl.vcurl, goalCurl, dt)
+
+	-- đường cong gốc + xoắn ở ngọn
+	local p0 = V3(-0.25, 0.05, 0.85) * R
+	local p1 = V3(-0.9, 0.8, 1.9) * R
+	local p2, p3 = pl.p2 * R, pl.p3 * R
+	local points, prev = { p0 }, p0
+	for i = 1, SEGMENTS do
+		local s = i / SEGMENTS
+		local m = 1 - s
+		local b = p0 * m ^ 3 + p1 * (3 * m * m * s) + p2 * (3 * m * s * s) + p3 * s ^ 3
+		local w = clamp((s - 0.45) / 0.55, 0, 1)
+		points[i + 1] = points[i] + ANG(0, 0, pl.curl * w * w):VectorToWorldSpace(b - prev)
+		prev = b
+	end
+	for i = 2, #points do
+		local s = (i - 1) / SEGMENTS
+		local amp = pose.wave * R * s * s
+		points[i] += V3(noise(t * 0.9, s * 2, pl.seed) * 0.5,
+			sin(s * 9 - t * 5) * 0.8, sin(s * 7 - t * 3.6) * 0.5) * amp
+	end
+
+	-- phép thuật
+	local cast, age
+	for _, c in ipairs(pl.casts) do
+		local a = t - c.at
+		if a >= 0 and a < 1.4 and not pl.cancel then cast, age = c, a end
+	end
+	local tip = sample(points, grow)
+	local look = sample(points, grow * 0.85)
+	local fade = cast and smooth(age / 0.25) * (1 - smooth((age - 1) / 0.4)) or 0
+
+	-- vẽ xúc tu
+	local show = grow > 0.02
+	local prevPoint = points[1]
+	for i, s in ipairs(pl.segs) do
+		local u = i / SEGMENTS
+		local point = sample(points, u * grow)
+		local thick = lerp(0.42, 0.18, u ^ 0.8) * R * (1 + sin(u * 38) * 0.07 + sin(u * 11 - t * 4) * 0.05)
+			* clamp(grow * 3, 0.2, 1)
+		local delta = point - prevPoint
+		local len = delta.Magnitude
+		local dir = len > 1e-4 and delta / len or V3(0, 0, 1)
+		local up = ortho(V3(0, 1, 0), dir)
+
+		local color = SKIN
+		if cast and cast.kind == "pulse" then
+			local bump = math.exp(-((u - age * 1.1) / 0.13) ^ 2)
+			color = SKIN:Lerp(GLOW, bump * fade)
+		end
+		s.tube.Color, s.ball.Color = color, color
+		thick = snap(thick, 0.02)
+		resize(s.tube, snap(len * 1.1 + 0.03, 0.06), thick)
+		pl.locals[s.tubeI] = CFrame.fromMatrix((point + prevPoint) / 2, dir, up)
+		resize(s.ball, thick, thick)
+		pl.locals[s.ballI] = CF(point)
+		s.tube.Transparency = show and 0 or 1
+		s.ball.Transparency = show and 0 or 1
+		if s.spot then
+			local d = snap(thick * 0.34, 0.02)
+			resize(s.spot, d, d)
+			pl.locals[s.spotI] = CF(point - up * thick * 0.42 + V3(0, 0, -thick * 0.18))
+			s.spot.Transparency = show and 0 or 1
+		end
+		prevPoint = point
+	end
+
+	pl.orb.Transparency = 1
+	for _, d in ipairs(pl.dots) do d.Transparency = 1 end
+	if pl.ringOn and not (cast and cast.kind == "ripple") then -- chỉ ẩn vòng một lần
+		drawRing(pl.ring, core.CFrame, R, 0.01, 1, 0)
+		pl.ringOn = false
+	end
+	pl.spark.Rate, pl.smoke.Rate = 0, 0
+	pl.light.Brightness = 0
+
+	if cast then
+		local kind = cast.kind
+		if not cast.played then cast.played = true; playSound(core, kind) end
+		local spot = tip + V3(0, 0.45 * R, -0.2 * R)
+		pl.light.Brightness = 0.9 * fade
+		if kind == "orb" then
+			look = spot
+			pl.fxAtt.Position = spot
+			local size = R * 0.5 * fade
+			pl.orb.Size = V3(size, size, size)
+			pl.orb.CFrame = core.CFrame * CF(spot) * ANG(t, t * 2, 0)
+			pl.orb.Transparency = 0.1 + 0.9 * (1 - fade)
+			for i = 1, 4 do
+				local a = t * 5 + i * pi / 2
+				local d = pl.dots[i]
+				d.Size = V3(1, 1, 1) * 0.07 * k
+				d.CFrame = core.CFrame * CF(spot + V3(cos(a), sin(a * 0.7) * 0.4, sin(a)) * R * 0.45)
+				d.Transparency = 1 - 0.8 * fade
+			end
+			pl.smoke.Rate = age > 0.9 and 25 or 5
+		elseif kind == "sparks" then
+			look = sample(points, (age * 1.4 % 1) * grow)
+			pl.fxAtt.Position = look
+			pl.spark.Rate = 45 * fade
+		elseif kind == "ripple" then
+			look = spot
+			pl.fxAtt.Position = spot
+			pl.ringOn = true
+			local w = clamp(age / 1.1, 0, 1)
+			drawRing(pl.ring, core.CFrame * CF(spot), R * (0.15 + 0.85 * (1 - (1 - w) ^ 3)),
+				0.05 * k * (1 - w) + 0.01, 0.2 + 0.8 * w, t * 2)
+			pl.spark.Rate = age < 0.3 and 30 or 0
+		elseif kind == "pulse" then
+			pl.fxAtt.Position = look
+			pl.spark.Rate = 6 * fade
+		else -- gather: gom hạt rồi phẩy tan
+			look = spot
+			pl.fxAtt.Position = spot
+			local burst = smooth((age - 0.95) / 0.45)
+			local radius = R * (lerp(0.8, 0.25, smooth(age / 0.8)) + 1.1 * burst)
+			for i, d in ipairs(pl.dots) do
+				local a = i / #pl.dots * 2 * pi + age * (3 + age * 4)
+				d.Size = V3(1, 1, 1) * 0.06 * k
+				d.CFrame = core.CFrame * CF(spot + V3(cos(a), sin(a), sin(a * 2) * 0.3) * radius)
+				d.Transparency = 1 - 0.85 * smooth(age / 0.25) * (1 - burst)
+			end
+			if burst > 0 and not cast.flicked then
+				cast.flicked = true
+				playSound(core, "flick")
+				pl.v3 += V3(-2.5, 1.5, 0)
+				pl.spark:Emit(10)
+			end
+		end
+	end
+
+	-- đồng tử dõi theo xúc tu / phép, thỉnh thoảng liếc lại người chơi
+	if S.state == "play" then
+		if t >= pl.nextLook then
+			pl.lookPlayer = t + rng:NextNumber(0.3, 0.6)
+			pl.nextLook = t + rng:NextNumber(1.4, 2.4)
+		end
+		local aim = Vector2.zero
+		if t > T_OUT and t < T_RETRACT + 0.4 and t > pl.lookPlayer then
+			local depth = math.max(-look.Z, 0) + 2.5 * R
+			aim = Vector2.new(math.atan2(-look.X, depth * 4), math.atan2(look.Y, depth * 4))
+		end
+		aim += Vector2.new(noise(t * 3.1, pl.seed), noise(t * 2.7, pl.seed + 9)) * 0.016
+		S.glance = S.glance:Lerp(inLimits(aim), 1 - math.exp(-13 * dt))
+	end
+end
+
+---------------------------------------------------------------- PHIÊN LÀM VIỆC
+local alive = true
+local session
+local connections = {}
+
+local function disconnectLoop(S)
+	if S.pre then S.pre:Disconnect() end
+	S.pre = nil
+	RunService:UnbindFromRenderStep("BuddyArms")
+	for part, v in pairs(S.shown or {}) do part.LocalTransparencyModifier = v end
+	S.shown = nil
+end
+
+local function stopRelease(S)
+	if S.release then S.release:Disconnect() end
+	S.release = nil
+end
+
+---------------------------------------------------------------- PET FOLLOW
+local Pet = (function()
+local PathService = game:GetService("PathfindingService")
+local CFG = { tap = 0.35, jump = 7, height = 5, air = 0.72, prep = 0.2, rest = 0.14,
+	stop = 4, far = 45, vertical = 12, snap = 180, fly = 14, hover = 2.5 }
+local UP, FLAT = V3(0, 1, 0), V3(1, 0, 1)
+local M = { CFG = CFG }
+local P
+
+local function torsoOf(rig)
+	local j = rig.j
+	return j.Root.c0 * j.Root.obj.Transform * j.Root.c1:Inverse()
+		* j.Waist.c0 * j.Waist.obj.Transform * j.Waist.c1:Inverse()
+end
+
+local function makeParams(char, extra)
+	local p = RaycastParams.new()
+	p.FilterType = Enum.RaycastFilterType.Exclude
+	p.FilterDescendantsInstances = { char, extra }
+	p.RespectCanCollide = true
+	return p
+end
+
+local function clear(a, b)
+	return not workspace:Spherecast(a, P.R * 0.6, b - a, P.rp)
+end
+
+local function ground(pos, up, down)
+	local roof = workspace:Raycast(pos, UP * up, P.rp)
+	if roof then up = math.max(roof.Distance - 0.1, 0) end
+	local hit = workspace:Raycast(pos + UP * up, -UP * (up + down), P.rp)
+	if hit and hit.Normal.Y > 0.6 then
+		return hit, hit.Position + UP * (P.R / hit.Normal.Y)
+	end
+end
+
+local function arc(a, b, h, u) return a:Lerp(b, u) + UP * (4 * h * u * (1 - u)) end
+
+local function arcClear(a, b, h)
+	local prev = a
+	for i = 1, 6 do
+		local p = arc(a, b, h, i / 6)
+		if not clear(prev, p) then return false end
+		prev = p
+	end
+	return true
+end
+
+local function set(name) P.state, P.t, P.phase = name, 0, "wait" end
+
+local function stick(hit)
+	P.ground = hit.Instance
+	P.rel = hit.Instance.CFrame:PointToObjectSpace(P.pos)
+end
+
+local function flash(pos, R)
+	local p = newPart(workspace, V3(0.05, 0.05, 0.05), DARK)
+	p.Anchored, p.Transparency, p.CFrame = true, 1, CF(pos)
+	local e = emitter(p, { Texture = SMOKE, Color = ColorSequence.new(EDGE), Rate = 0,
+		Size = NumberSequence.new(R, R * 2), Transparency = NumberSequence.new(0.3, 1),
+		Lifetime = NumberRange.new(0.3, 0.6), Speed = NumberRange.new(2, 4),
+		SpreadAngle = Vector2.new(180, 180), Drag = 4 })
+	e:Emit(16)
+	Debris:AddItem(p, 1)
+end
+M.flash = flash
+
+local function impact()
+	P.buddy.burst:Emit(6)
+	P.smoke:Emit(8)
+	P.ringT, P.ringCF = 0, CF(P.pos - UP * P.R * 0.85) * ANG(pi / 2, 0, 0)
+	local s = playSound(P.buddy.core, "land")
+	s.Volume *= 0.35
+end
+
+local function jumpTo(hit, point, h, state)
+	P.part, P.localTo = hit.Instance, hit.Instance.CFrame:PointToObjectSpace(point)
+	P.h, P.from = h, P.pos
+	local d = ((point - P.pos) * FLAT).Magnitude
+	P.dur = CFG.air * (0.6 + 0.4 * math.min(d / CFG.jump, 1))
+	set(state)
+	P.phase = "prep"
+end
+
+local function plan(goal)
+	local flat = (goal - P.pos) * FLAT
+	local d = flat.Magnitude
+	local reach = math.min(CFG.jump, d - CFG.stop + 0.5)
+	for _, a in ipairs({ 0, 30, -30, 60, -60, 90, -90 }) do
+		local dir = ANG(0, rad(a), 0) * flat.Unit
+		for _, f in ipairs({ 1, 0.65, 0.35 }) do
+			local hit, point = ground(P.pos + dir * reach * f, 3.5, 14)
+			if hit and math.abs(point.Y - P.pos.Y) <= 6
+				and ((goal - point) * FLAT).Magnitude < d - 0.5 then
+				for _, h in ipairs({ CFG.height, 3, 1.5 }) do
+					if arcClear(P.pos, point, h) then return hit, point, h end
+				end
+			end
+		end
+	end
+end
+
+local function fly()
+	set("PetFlying")
+	P.vel, P.path, P.tries, P.stuckT, P.mark = UP * 6, nil, 0, 0, P.pos
+	P.lastPath, P.ground = -10, nil
+end
+
+local function requestPath(goal)
+	if P.computing or P.clock - P.lastPath < 1.2 then return end
+	P.computing, P.lastPath, P.pathGoal = true, P.clock, goal
+	local me, from = P, P.pos
+	local radius = P.tries % 2 == 0 and P.R + 0.6 or P.R
+	task.spawn(function()
+		local path = PathService:CreatePath({ AgentRadius = radius,
+			AgentHeight = me.R * 2 + 0.5, AgentCanJump = true })
+		local ok = pcall(path.ComputeAsync, path, from, goal)
+		if P ~= me then return end
+		me.computing = false
+		if ok and path.Status == Enum.PathStatus.Success then
+			me.path, me.wp = path:GetWaypoints(), 2
+		end
+	end)
+end
+
+local function flight(dt, root)
+	local head = root.Position + UP
+	local d = (head - P.pos).Magnitude
+	local aim, direct = nil, clear(P.pos, head)
+	if direct then
+		aim, P.path = head, nil
+	else
+		if not P.path or (P.pathGoal - root.Position).Magnitude > 8 then requestPath(root.Position) end
+		local w = P.path and P.path[P.wp]
+		if w then
+			local p = w.Position + UP * CFG.hover
+			if not clear(P.pos, p) then p = w.Position + UP * P.R end
+			if (p - P.pos).Magnitude < 1.5 then P.wp += 1
+			elseif clear(P.pos, p) then aim = p
+			else P.path = nil end
+		end
+		if not aim then -- đi theo dấu chân người chơi (không xuyên tường)
+			for i = #P.crumbs, 1, -1 do
+				if clear(P.pos, P.crumbs[i]) then aim = P.crumbs[i] break end
+			end
+		end
+	end
+
+	local desired = V3()
+	if aim then
+		local to = aim - P.pos
+		if to.Magnitude > 0.1 then
+			desired = to.Unit * (direct and math.min(CFG.fly, to.Magnitude * 3) or CFG.fly)
+		end
+	end
+	P.vel = P.vel:Lerp(desired, 1 - math.exp(-4 * dt))
+	local hit = workspace:Spherecast(P.pos, P.R * 0.7, P.vel * dt, P.rp)
+	if hit then P.vel -= hit.Normal * P.vel:Dot(hit.Normal) end
+	if not workspace:Spherecast(P.pos, P.R * 0.7, P.vel * dt, P.rp) then P.pos += P.vel * dt end
+
+	P.stuckT += dt
+	if P.stuckT > 1.5 then
+		if (P.pos - P.mark).Magnitude < 2 and d > CFG.stop + 4 then
+			P.tries += 1
+			P.path = nil
+			local side = root.CFrame.RightVector * (P.tries % 2 == 0 and 8 or -8)
+			P.vel = side + UP * 4
+		end
+		P.stuckT, P.mark = 0, P.pos
+	end
+	if P.tries >= 5 then -- phương án cuối: tan biến rồi hiện lại sau lưng
+		flash(P.pos, P.R)
+		P.pos = root.Position - root.CFrame.LookVector * 3
+		flash(P.pos, P.R)
+		P.tries, P.vel = 0, V3()
+	end
+
+	if ((root.Position - P.pos) * FLAT).Magnitude < 10 and direct then
+		local toward = (root.Position - P.pos) * FLAT
+		local step = math.clamp(toward.Magnitude - CFG.stop, 0, 4)
+		local g, point = ground(P.pos + (step > 0 and toward.Unit * step or V3()), 0, 12)
+		if g and arcClear(P.pos, point, 0.8) then
+			jumpTo(g, point, 0.8, "PetReturning")
+			P.phase, P.t, P.dur = "air", 0, 0.6
+		end
+	end
+end
+
+local function update(dt)
+	local S, core = P.S, P.buddy.core
+	local rig = S.rig
+	local root = rig.root
+	if not (root.Parent and core.Parent) then M.destroy() return end
+	dt = math.min(dt, 1 / 20)
+	P.t += dt
+	P.clock += dt
+	local R, clock = P.R, P.clock
+	local off, tilt, spin = V3(), CF(), nil
+
+	local last = P.crumbs[#P.crumbs]
+	if not last or (last - root.Position).Magnitude > 2 then
+		table.insert(P.crumbs, root.Position)
+		if #P.crumbs > 80 then table.remove(P.crumbs, 1) end
+	end
+
+	local d = ((root.Position - P.pos) * FLAT).Magnitude
+	local floorY = root.Position.Y - root.Size.Y / 2 - rig.hum.HipHeight + R
+	if (root.Position - P.pos).Magnitude > CFG.snap then
+		flash(P.pos, R)
+		P.pos = root.Position - root.CFrame.LookVector * 3
+		flash(P.pos, R)
+		table.clear(P.crumbs)
+		fly()
+	end
+
+	if P.state == "Throwing" then
+		if P.t < 0.45 then
+			P.pos = root.CFrame:PointToWorldSpace(torsoOf(rig):PointToWorldSpace(P.hand(P.t)))
+		else
+			if not P.from then
+				P.from = P.pos
+				local look = (root.CFrame.LookVector * FLAT).Unit
+				local wall = workspace:Raycast(root.Position, look * 8, P.rp)
+				local reach = wall and math.max(wall.Distance - R - 0.3, 0) or 7
+				local hit, point = ground(root.Position + look * reach, 0, 20)
+				P.hit, P.to = hit, point or P.from
+			end
+			local u = clamp((P.t - 0.45) / 0.75, 0, 1)
+			local p = arc(P.from, P.to, 2.2, u)
+			if workspace:Spherecast(P.pos, R * 0.6, p - P.pos, P.rp) and u < 0.9 then
+				fly()
+			else
+				P.pos = p
+				spin = ANG(-4 * pi * (1 - (1 - u) ^ 2), 0, sin(u * pi) * 0.5)
+				if u >= 1 then
+					if P.hit then
+						stick(P.hit)
+						set("PetLanding")
+						impact()
+					else
+						fly()
+					end
+				end
+			end
+		end
+
+	elseif P.state == "PetFlying" then
+		flight(dt, root)
+		local speed = P.vel and P.vel.Magnitude / CFG.fly or 0
+		off = V3(0, sin(clock * 3.2) * 0.15, 0)
+		local v = P.rot:VectorToObjectSpace(P.vel)
+		tilt = ANG(v.Z / CFG.fly * 0.35 + sin(clock * 1.7) * 0.06, 0,
+			-v.X / CFG.fly * 0.45 + sin(clock * 2.3) * 0.08 * speed)
+
+	else -- PetLanding / PetBouncing / PetReturning
+		if P.phase ~= "air" and P.ground then
+			if P.ground.Parent then P.pos = P.ground.CFrame:PointToWorldSpace(P.rel)
+			else fly() return end
+		end
+
+		if P.state == "PetLanding" then
+			local v = clamp((P.t - 0.18) / 0.35, 0, 1)
+			off = V3(0, P.t < 0.18 and -0.12 * R * sin(P.t / 0.18 * pi) or 1.2 * sin(v * pi), 0)
+			if P.t >= 0.55 then set("PetBouncing"); impact() end
+
+		elseif P.phase == "prep" then
+			local u = clamp(P.t / CFG.prep, 0, 1)
+			off = V3(0, -0.15 * R * sin(u * pi / 2), 0)
+			tilt = ANG(-0.18 * u, 0, 0)
+			if u >= 1 then
+				P.phase, P.t, P.from, P.ground = "air", 0, P.pos, nil
+			end
+
+		elseif P.phase == "air" then
+			if not P.part.Parent then fly() return end
+			local to = P.part.CFrame:PointToWorldSpace(P.localTo)
+			local u = clamp(P.t / P.dur, 0, 1)
+			local p = arc(P.from, to, P.h, u)
+			if workspace:Spherecast(P.pos, R * 0.5, p - P.pos, P.rp) and u < 0.8 then
+				fly() return
+			end
+			P.pos = p
+			tilt = ANG(sin(u * pi * 2) * 0.22, 0, sin(u * pi) * 0.08)
+			if u >= 1 then
+				local hit, point = ground(to, 1, 4)
+				if not hit then fly() return end
+				P.pos = point
+				stick(hit)
+				impact()
+				set("PetBouncing")
+				P.fails = 0
+			end
+
+		else -- chờ giữa hai cú nhảy
+			local dy = math.abs(floorY - P.pos.Y)
+			if d > CFG.far or (dy > CFG.vertical and rig.hum.FloorMaterial ~= Enum.Material.Air) then
+				fly() return
+			end
+			if clock - P.checkAt > 4 then
+				if d > 14 and P.checkD - d < 3 then
+					P.checkAt, P.checkD = clock, d
+					fly() return
+				end
+				P.checkAt, P.checkD = clock, d
+			end
+			off = V3(0, -0.1 * R * math.exp(-10 * P.t) * sin(P.t * 25), 0)
+			if P.t > CFG.rest and d > CFG.stop + 1 then
+				local hit, point, h = plan(root.Position)
+				if hit then
+					jumpTo(hit, point, h, "PetBouncing")
+				else
+					P.fails += 1
+					P.t = -0.3
+					if P.fails >= 3 then fly() return end
+				end
+			elseif d <= CFG.stop + 1 then -- tính cách lúc rảnh
+				if clock > P.nextAct then
+					P.nextAct = clock + rng:NextNumber(2.5, 5)
+					P.roll = rng:NextNumber(-0.25, 0.25)
+					if rng:NextNumber() < 0.35 then P.hopAt = clock end
+				end
+				local w = (clock - P.hopAt) / 0.45
+				if w >= 0 and w < 1 then off += V3(0, sin(w * pi) * 0.8, 0) end
+				tilt = ANG(sin(clock * 1.3) * 0.05, sin(clock * 0.7) * 0.1, P.roll * sin(clock * 0.9))
+			end
+		end
+	end
+
+	-- hướng nhìn + vị trí cuối cùng
+	local head = rig.char:FindFirstChild("Head")
+	local headPos = head and head.Position or root.Position + UP * 1.5
+	if (headPos - P.pos).Magnitude > 0.1 then
+		P.rot = P.rot:Lerp(CFrame.lookAt(P.pos, headPos).Rotation, 1 - math.exp(-8 * dt))
+	end
+	local goalCF = CF(P.pos + off) * P.rot * (spin or tilt)
+	P.shownRot = spin and goalCF.Rotation or P.shownRot:Lerp(goalCF.Rotation, 1 - math.exp(-14 * dt))
+	core.CFrame = CF(goalCF.Position) * P.shownRot
+
+	-- hiệu ứng
+	local moving = P.state == "PetFlying" or P.state == "Throwing" or P.phase == "air"
+	P.buddy.trail.Enabled = moving
+	P.smoke.Rate = (P.state == "PetFlying" or P.state == "Throwing") and 14 or 0
+	if P.ringT then
+		P.ringT += dt
+		local u = clamp(P.ringT / 0.35, 0, 1)
+		drawRing(P.ring, P.ringCF, R * (0.5 + 1.6 * u), 0.06, 0.4 + 0.6 * u, 0)
+		if u >= 1 then P.ringT = nil end
+	end
+
+	-- mắt: chớp và liếc ngẫu nhiên
+	if clock > P.nextBlink + 0.18 then P.nextBlink = clock + rng:NextNumber(2, 5.5) end
+	local lid = sin(clamp((clock - P.nextBlink) / 0.18, 0, 1) * pi)
+	local lidY = lerp(268, 328, lid)
+	for _, p in ipairs(P.buddy.pupils) do p.part.Transparency = p.y < lidY and 1 or 0 end
+	if clock > P.nextLook then
+		P.nextLook = clock + rng:NextNumber(0.6, 2.4)
+		P.gazeTo = rng:NextNumber() < 0.45 and Vector2.zero or randomGaze(0.3, 1)
+	end
+	P.gaze = P.gaze:Lerp(P.gazeTo, 1 - math.exp(-14 * dt))
+	P.buddy.pupilWeld.C0 = ANG(P.gaze.Y, P.gaze.X, 0)
+end
+
+local function begin(S, buddy)
+	M.destroy()
+	local folder = Instance.new("Folder")
+	folder.Name = "BuddyPet"
+	folder.Parent = workspace
+	buddy.model.Parent = folder
+	buddy.core.Anchored = true
+
+	local a = Instance.new("Attachment")
+	a.Parent = buddy.core
+	local smoke = emitter(a, { Texture = SMOKE, Color = ColorSequence.new(DARK), Rate = 0,
+		Size = NumberSequence.new(S.radius * 0.6, 0), Transparency = NumberSequence.new(0.35, 1),
+		Lifetime = NumberRange.new(0.4, 0.8), Speed = NumberRange.new(0.3, 1.5),
+		SpreadAngle = Vector2.new(180, 180) })
+
+	P = { S = S, buddy = buddy, folder = folder, att = a, smoke = smoke, R = S.radius,
+		rp = makeParams(S.rig.char, folder), pos = buddy.core.Position,
+		rot = buddy.core.CFrame.Rotation, shownRot = buddy.core.CFrame.Rotation,
+		crumbs = {}, clock = 0, t = 0, fails = 0, ring = newRing(folder, 20, EDGE),
+		checkAt = 0, checkD = 0, nextAct = 2, hopAt = -10, roll = 0,
+		nextBlink = 2, nextLook = 1, gaze = Vector2.zero, gazeTo = Vector2.zero }
+	P.conn = RunService.PreSimulation:Connect(function(dt)
+		if not P then return end
+		local ok, err = pcall(update, dt)
+		if not ok then warn("[Buddy pet]", err); M.destroy() end
+	end)
+end
+
+function M.active() return P ~= nil end
+
+function M.follow(S, buddy)
+	begin(S, buddy)
+	fly()
+end
+
+-- ném: tay và Buddy dùng chung một đường đi
+function M.throw(S, buddy, record)
+	begin(S, buddy)
+	set("Throwing")
+	local rig, k, R = S.rig, S.k, S.radius
+	local b0 = record.ball
+	local b1 = b0 + V3(0, -0.35, 0.45) * k
+	local b2 = b0 + V3(0, -0.5, -1.1) * k
+	local function path(t)
+		if t < 0.28 then return b0:Lerp(b1, smooth(t / 0.28)) end
+		local w = clamp((t - 0.28) / 0.17, 0, 1)
+		local follow = smooth((t - 0.45) / 0.25)
+		return b1:Lerp(b2, w * w) + V3(0, -0.25, -0.2) * k * follow
+	end
+	P.hand = path
+
+	local last = table.clone(S.written)
+	S.releasePose = last
+	table.clear(S.written)
+	local t = 0
+	S.release = RunService.PreSimulation:Connect(function(dt)
+		t += dt
+		local torso = torsoOf(rig)
+		local ball = torso:PointToWorldSpace(path(t))
+		local fade = smooth((t - 0.65) / 0.45)
+		local function apply(name, cf)
+			local obj = rig.j[name].obj
+			local base = obj.Transform
+			if base == last[name] then base = CF() end
+			last[name] = cf:Lerp(base, fade)
+			obj.Transform = last[name]
+			return last[name]
+		end
+		for _, side in ipairs({ "Left", "Right" }) do
+			local sign = side == "Right" and 1 or -1
+			local sj, ej, wj = rig.j[side .. "Shoulder"], rig.j[side .. "Elbow"], rig.j[side .. "Wrist"]
+			local n = torso:VectorToWorldSpace(contactDir(sign))
+			local center = ball + n * (R + wj.child.Size.X / 2 - 0.02)
+			local wrist = CF(center) * handRotation(sign, n, torso.LookVector) * wj.c1
+			local shoulderT, elbowT = armIK(rig, side, torso, wrist.Position)
+			shoulderT = apply(side .. "Shoulder", shoulderT)
+			elbowT = apply(side .. "Elbow", elbowT)
+			local forearm = torso * sj.c0 * shoulderT * sj.c1:Inverse() * ej.c0 * elbowT * ej.c1:Inverse()
+			apply(side .. "Wrist", (forearm * wj.c0).Rotation:Inverse() * wrist.Rotation)
+		end
+		if t >= 1.1 then
+			stopRelease(S)
+			if S.state == "off" then disconnectLoop(S) end
+		end
+	end)
+	playSound(buddy.core, "flick")
+end
+
+-- dừng mọi điều khiển, trả lại đúng model Buddy đó
+function M.take()
+	local old = P
+	if not old then return nil end
+	P = nil
+	old.conn:Disconnect()
+	old.buddy.trail.Enabled = false
+	old.buddy.model.Parent = workspace
+	old.att:Destroy()
+	old.folder:Destroy()
+	return old.buddy
+end
+
+function M.destroy()
+	local b = M.take()
+	if b then b.model:Destroy() end
+end
+
+function M.spot(rig, R)
+	local rp = makeParams(rig.char, workspace:FindFirstChild("BuddyPet"))
+	local root = rig.root
+	local look = (root.CFrame.LookVector * FLAT).Unit
+	local wall = workspace:Raycast(root.Position, look * 4, rp)
+	local reach = wall and math.max(wall.Distance - R - 0.2, 0) or 2.5
+	local p = root.Position + look * reach
+	local hit = workspace:Raycast(p, -UP * 10, rp)
+	return hit and hit.Position + UP * R or p - UP * 2
+end
+
+return M
+end)()
+
+local function hide(S)
+	stopSounds(S)
+	stopPlay(S)
+	S.playBlend = 0
+	stopRelease(S)
+	disconnectLoop(S)
+	stopFX(S)
+	stopSummon(S)
+	resetPupils(S)
+	if S.buddy then
+		S.buddy.model.Parent = nil
+	end
+	if S.rig and S.rig.char.Parent then
+		for name in pairs(S.written) do S.rig.j[name].obj.Transform = CF() end
+		table.clear(S.written)
+	end
+	S.aLeft, S.aRight = 0, 0
+	S.state = "off"
+end
+
+local function destroySession()
+	local S = session
+	session = nil
+		Pet.destroy()
+	if not S then return end
+	hide(S)
+	for _, c in ipairs(S.conns) do c:Disconnect() end
+	if S.buddy then S.buddy.model:Destroy() end
+	if S.tool then S.tool:Destroy() end
+end
+
+---------------------------------------------------------------- PRE-ANIMATION: VƯƠN TAY TRƯỚC KHI CHƠI XÚC TU
+local PRE = {
+	reach = 0.9,     -- thời gian vươn tay
+	forward = 0.8,   -- Buddy ra xa thêm (studs, nhân theo k)
+	push = 0.35,     -- vai đưa tới trước; đặt 0 nếu thấy hở khớp
+	release = 1.0,   -- lúc tay phải bắt đầu thả
+	shift = 1.5,     -- lúc Buddy bắt đầu sang trái
+	tentacle = 1.75, -- lúc gọi xúc tu
+}
+PRE.total = PRE.tentacle + T_RETRACT + 2.3
+
+-- hướng điểm cầm: khi vươn tay, bàn tay lùi ra mặt sau Buddy
+local function gripDir(sign, reach)
+	return contactDir(sign):Lerp(V3(sign * 0.55, -0.42, 0.72).Unit, reach).Unit
+end
+
+---------------------------------------------------------------- BỘ CHUYỂN TIẾP CHUNG
+-- thời gian (giây) và kiểu easing khi CHUYỂN VÀO từng animation
+local TRANSITION = {
+	idle    = { 0.45, Enum.EasingStyle.Sine },
+	play    = { 0.35, Enum.EasingStyle.Sine },
+	channel = { 0.5, Enum.EasingStyle.Quad },
+}
+
+local function setState(S, name)
+	S.state, S.t = name, 0
+	if name == "channel" then loopOn(S, "channel") else loopOff(S, "channel", 0.4) end
+
+	local cfg = TRANSITION[name]
+	-- luôn bắt đầu từ đúng tư thế của frame trước, kể cả khi đang chuyển dở
+	S.trans = cfg and S.out and { from = S.out, t = 0, dur = cfg[1], style = cfg[2] } or nil
+
+	if name == "equip" then S.out, S.reach, S.rel, S.shift = nil, 0, 0, 0 end
+	if name == "play" then
+		S.playStarted = false
+		S.from = { reach = S.reach or 0, rel = S.rel or 0, shift = S.shift or 0 }
+	end
+	if name == "idle" then
+		loopOff(S, "fly")
+		loopOn(S, "hum")
+		S.playWait = rng:NextNumber(PLAY_WAIT_MIN, PLAY_WAIT_MAX)
+	end
+end
+
+local function step(S, dt)
+	local rig, B = S.rig, S.buddy
+	if not rig.root.Parent or rig.hum.Health <= 0 then hide(S) return end
+	for _, jt in pairs(rig.j) do
+		local o = jt.obj
+		if o:IsA("Motor6D") then
+			jt.c0, jt.c1 = o.C0, o.C1
+		else
+			jt.c0, jt.c1 = o.Attachment0.CFrame, o.Attachment1.CFrame
+		end
+	end
+	dt = math.min(dt, 1 / 20)
+	S.t += dt
+	S.clock += dt
+	local k, R, t, clock = S.k, S.radius, S.t, S.clock
+	local j = rig.j
+	local function P(x, y, z) return V3(x, y, z) * k end
+
+	-- không điều khiển thân, chỉ đọc tư thế hiện tại
+	local torso = j.Root.c0 * j.Root.obj.Transform * j.Root.c1:Inverse()
+		* j.Waist.c0 * j.Waist.obj.Transform * j.Waist.c1:Inverse()
+	local RAISED = torso:PointToWorldSpace(S.raised)
+
+	-- Buddy luôn nhìn về Head
+	local head = rig.char:FindFirstChild("Head")
+	local headPos = head and rig.root.CFrame:PointToObjectSpace(head.Position) or V3(0, 1.5, 0)
+	local target = CFrame.lookAt(S.ball, headPos).Rotation
+	S.look = S.look and S.look:Lerp(target, 1 - math.exp(-10 * dt)) or target
+	local face = S.look
+	local ball, rot, weight = RAISED, face, 1
+	local handBall
+
+	---------------- 1. TƯ THẾ ĐÍCH CỦA TỪNG ANIMATION
+	if S.state == "equip" then
+		t *= EQ_SPEED
+		local sky = torso:PointToWorldSpace(S.sky)
+		S.skyNow = sky
+		local u = clamp((t - T_SPAWN) / (T_LAND - T_SPAWN), 0, 1)
+		local s = smooth(u)
+		local c1 = sky + P(0.7, -1.8, 0)
+		local c2 = RAISED + P(-0.3, 1.5, -1)
+		local m = 1 - s
+		ball = sky * m ^ 3 + c1 * (3 * m * m * s) + c2 * (3 * m * s * s) + RAISED * s ^ 3
+		local float = sin(pi * u) ^ 2
+		ball += P(sin(t * 2.1) * 0.25, sin(t * 3.4) * 0.14, sin(t * 1.6) * 0.16) * float
+		ball += P(0, sin(t * 3) * 0.08, 0) * (1 - smooth(u * 4))
+		local v = clamp((t - T_LAND) / (T_END - T_LAND), 0, 1)
+		ball += P(0, -0.22, 0) * sin(v * 2 * pi) * math.exp(-3 * v)
+		rot = face * ANG(sin(t * 1.9) * 0.12 * float, sin(t * 1.4) * 0.16 * float,
+			sin(t * 2.4) * 0.14 * float)
+
+		weight = smooth((t - 1.9) / 1.1)
+		local meet = smooth((t - 2.8) / (T_LAND - 2.8))
+		handBall = (RAISED + P(0, -0.25, 0)):Lerp(ball, meet)
+
+		updateSummon(S, t, ball, headPos)
+		if t >= T_END then
+			stopSummon(S, true)
+			setState(S, "idle")
+		end
+
+	elseif S.state == "channel" then
+		local e = envelope(phase(t))
+		local wobble = V3(noise(t * 2.3, 1.5), sin(t * 7) * 0.35 + noise(t * 3.1, 4.5),
+			noise(t * 2.7, 8.5)) * 0.14
+		ball = RAISED + (P(0, 0.35, -0.25) + wobble) * e
+		rot = face * ANG(noise(t * 3, 11.5) * 0.2 * e, noise(t * 2, 15.5) * 0.15 * e,
+			noise(t * 2.6, 19.5) * 0.25 * e)
+		updateFX(S, t)
+		if t >= T_CHANNEL + EXTRA then
+			stopFX(S)
+			setState(S, "idle")
+		end
+		
+			elseif S.state == "return" then
+		local low = rig.root.CFrame:PointToObjectSpace(S.backFrom)
+		local u = clamp((t - 0.3) / 0.8, 0, 1)
+		ball = low:Lerp(RAISED, smooth(u)) + P(0, 1.2, 0) * sin(pi * u)
+		if t < 0.3 then ball += V3(0, -0.12 * R * sin(t / 0.3 * pi), 0) end
+		local v = clamp((t - 1.1) / 0.35, 0, 1)
+		ball += P(0, -0.18, 0) * sin(v * 2 * pi) * math.exp(-3 * v)
+		rot = face * ANG(0, 2 * pi * smooth(u / 0.85), 0)
+		weight = smooth((t - 0.25) / 0.6)
+		handBall = RAISED:Lerp(ball, smooth((u - 0.6) / 0.4))
+		if t >= 1.1 and not S.pulsed then
+			S.pulsed = true
+			B.burst:Emit(18)
+			playSound(B.core, "land")
+		end
+		if t >= 1.45 then setState(S, "idle") end
+	end
+
+	-- idle đặc biệt
+	if S.state == "idle" and t >= S.playWait then
+		if rng:NextNumber() < PLAY_CHANCE then
+			setState(S, "play")
+			t = 0
+		else
+			S.playWait += rng:NextNumber(PLAY_WAIT_MIN, PLAY_WAIT_MAX)
+		end
+	end
+
+	-- hệ số chuyển tiếp của frame này
+	local tr, from, u = S.trans, nil, 1
+	if tr then
+		tr.t += dt
+		from = tr.from
+		u = TweenService:GetValue(clamp(tr.t / tr.dur, 0, 1), tr.style, Enum.EasingDirection.InOut)
+		if tr.t >= tr.dur then S.trans = nil end
+	end
+
+	if S.state == "play" then
+		if not S.playStarted and t >= PRE.tentacle then
+			S.playStarted = true
+			startPlay(S)
+		end
+		local out = t - PRE.tentacle - T_RETRACT
+		local f = S.from
+		S.reach = lerp(f.reach, 1, smooth(t / PRE.reach)) * (1 - smooth((out - 1.45) / 0.8))
+		S.rel = math.max(f.rel * (1 - smooth(t / 0.5)), smooth((t - PRE.release) / 0.45))
+			* (1 - smooth((out - 0.95) / 0.5))
+		S.shift = math.max(f.shift * (1 - smooth(t / 0.55)), smooth((t - PRE.shift) / 0.55))
+			* (1 - smooth((out - 0.4) / 0.6))
+		if not S.playStarted then
+			S.glance = S.glance:Lerp(Vector2.zero, 1 - math.exp(-8 * dt))
+		end
+		if t >= PRE.total then setState(S, "idle") end
+	else
+		S.reach = from and from.reach * (1 - u) or 0
+		S.rel = from and from.rel * (1 - u) or 0
+		S.shift = from and from.shift * (1 - u) or 0
+	end
+
+	local reach, rel, shift = S.reach, S.rel, S.shift
+	local forward = torso.LookVector
+	local push = forward * PRE.push * k * reach
+
+	if reach > 0 or shift > 0 then
+		ball += forward * PRE.forward * k * reach
+			+ torso:VectorToWorldSpace(PLAY_SHIFT) * k * shift
+			+ V3(noise(clock * 0.9, 2.2) * 0.05, sin(clock * 2.2) * 0.04, 0) * k * reach
+		rot *= ANG(0, 0, noise(clock * 0.8, 3.3) * 0.12 * shift)
+	end
+
+	---------------- 2. LERP TỪ TƯ THẾ CŨ SANG TƯ THẾ ĐÍCH
+	if from then
+		ball = torso:PointToWorldSpace(from.ball):Lerp(ball, u)
+		rot = (torso.Rotation * from.rot):Lerp(rot, u)
+	end
+
+	-- giữ Buddy trong tầm tay trái
+	if reach > 0 then
+		local sj, ej, wj = j.LeftShoulder, j.LeftElbow, j.LeftWrist
+		local upper = (sj.c1:Inverse() * ej.c0).Position
+		local fore = (ej.c1:Inverse() * wj.c0).Position
+		local maxLen = math.sqrt((upper.X + fore.X) ^ 2
+			+ (math.sqrt(upper.Y ^ 2 + upper.Z ^ 2) + math.sqrt(fore.Y ^ 2 + fore.Z ^ 2)) ^ 2)
+		local shoulderPos = (torso * sj.c0).Position + push
+		local n = torso:VectorToWorldSpace(gripDir(-1, reach))
+		for _ = 1, 2 do
+			local center = ball + n * (R + wj.child.Size.X / 2 - 0.02)
+			local wrist = (CF(center) * handRotation(-1, n, forward) * wj.c1).Position
+			local d = wrist - shoulderPos
+			local over = d.Magnitude - maxLen * 0.995
+			local flat = V3(d.X, 0, d.Z)
+			if over > 0 and flat.Magnitude > 0.05 then
+				ball -= flat.Unit * math.min(over, flat.Magnitude) * reach
+			end
+		end
+	end
+
+	S.ball, S.rot = ball, rot
+	local record = { ball = torso:PointToObjectSpace(ball), rot = torso.Rotation:Inverse() * rot,
+		reach = reach, rel = rel, shift = shift, hands = {} }
+
+	---------------- 3. TAY (một bộ điều khiển duy nhất)
+	local carryU = 1
+	if S.carry then
+		S.carryT += dt
+		carryU = smooth(S.carryT / 0.55)
+	end
+
+	local function set(name, cf, w)
+		local obj = j[name].obj
+		local base = obj.Transform
+		if S.written[name] == base then base = CF() end
+		local carried = S.carry and S.carry[name]
+		if carried then base = carried:Lerp(base, carryU) end
+		if w <= 0.001 and not carried then
+			if S.written[name] then
+				obj.Transform = base
+				S.written[name] = nil
+			end
+			return base
+		end
+		obj.Transform = base:Lerp(cf, clamp(w, 0, 1))
+		S.written[name] = obj.Transform
+		return S.written[name]
+	end
+
+	for _, side in ipairs({ "Left", "Right" }) do
+		local sign = side == "Right" and 1 or -1
+		local sj, ej, wj = j[side .. "Shoulder"], j[side .. "Elbow"], j[side .. "Wrist"]
+		local n = torso:VectorToWorldSpace(gripDir(sign, reach))
+		local armWeight = side == "Right" and weight * (1 - rel) or weight
+		local handRot = handRotation(sign, n, forward)
+		local center = (handBall or ball) + n * (R + wj.child.Size.X / 2 - 0.02)
+		S.grips[side].Position = rot:PointToObjectSpace(n * R)
+
+		local a = S.state == "channel" and envelope(phase(t), side == "Left" and 0.08 or 0) or 0
+		if a > 0.001 then
+			local dir = (side == "Right" and V3(0.78, 0.1, -0.5) or V3(-0.84, 0, -0.5)).Unit
+			local drift = V3(noise(clock * 1.7, sign * 3.3), noise(clock * 2.1, sign * 7.7),
+				noise(clock * 1.3, sign * 9.1)) * 0.12
+			local spread = torso:PointToWorldSpace(sj.c0.Position + dir * S.reachLen * 0.75 + drift * a)
+			local spreadRot = handRotation(sign, (spread - ball).Unit,
+				(torso.UpVector + forward * 0.6).Unit)
+			handRot = handRot:Lerp(spreadRot, a)
+			center = center:Lerp(spread, a) + torso.UpVector * sin(a * pi) * 0.18
+		end
+
+		local old = from and from.hands[side]
+		if old then
+			center = torso:PointToWorldSpace(old.center):Lerp(center, u)
+			handRot = (torso.Rotation * old.rot):Lerp(handRot, u)
+			armWeight = lerp(old.weight, armWeight, u)
+		end
+		record.hands[side] = { center = torso:PointToObjectSpace(center),
+			rot = torso.Rotation:Inverse() * handRot, weight = armWeight }
+
+		local armPush = side == "Right" and push * (1 - rel) or push
+		local wristFrame = CF(center) * handRot * wj.c1
+		local shoulderT, elbowT = armIK(rig, side, torso + armPush, wristFrame.Position)
+		shoulderT = CF((torso * sj.c0):VectorToObjectSpace(armPush)) * shoulderT
+		shoulderT = set(side .. "Shoulder", shoulderT, armWeight)
+		elbowT = set(side .. "Elbow", elbowT, armWeight)
+		local forearm = torso * sj.c0 * shoulderT * sj.c1:Inverse() * ej.c0 * elbowT * ej.c1:Inverse()
+		local wristT = set(side .. "Wrist", (forearm * wj.c0).Rotation:Inverse() * wristFrame.Rotation, armWeight)
+		if side == "Right" then
+			S.rightHand = forearm * wj.c0 * wristT * wj.c1:Inverse()
+		end
+	end
+	S.out = record
+	if carryU >= 1 then S.carry = nil end
+
+	-- chỉ gắn vào tay phải khi đã đứng yên hẳn
+	local part0, base = j.Waist.child, torso
+	if S.state == "idle" and not S.trans and not from then
+		part0, base = j.RightWrist.child, S.rightHand
+	end
+	if S.weld.Part0 ~= part0 then S.weld.Part0 = part0 end
+	S.weld.C0 = base:ToObjectSpace(CF(ball) * rot)
+
+	-- mắt
+	local channel = S.state == "channel"
+	if clock > S.nextBlink + 0.18 then
+		S.nextBlink = clock + 2 + math.random() * 3.5
+	end
+	local lid = 0
+	if not channel and clock >= S.nextBlink then
+		lid = sin(clamp((clock - S.nextBlink) / 0.18, 0, 1) * pi)
+		if S.state ~= "equip" and S.blinkAt ~= S.nextBlink then
+			S.blinkAt = S.nextBlink
+			playSound(B.core, "blink")
+		end
+	end
+	local lidY = lerp(268, 328, lid)
+	for _, p in ipairs(B.pupils) do
+		p.part.Transparency = p.y < lidY and 1 or 0
+	end
+	updateGaze(S, dt)
+	updatePlay(S, dt)
+	B.pupilWeld.C0 = ANG(S.glance.Y, S.glance.X, 0)
+
+	if channel then
+		local amount = smooth(t / 0.3) * (1 - smooth((phase(t) - 1.6) / 0.4))
+		local shake = R * 0.044 * amount * (0.7 + 0.6 * math.abs(noise(t * 5, 2.5)))
+		local function jit(seed)
+			return V3(noise(t * 31, seed), noise(t * 37, seed + 5), 0) * shake
+		end
+		setPupils(S, 1 - 1.1 * amount, { jit(1.5), jit(21.5) })
+	else
+		resetPupils(S)
+	end
+end
+
+local attachBuddy
+
+local function start(S)
+	if S.rig.hum.Health <= 0 then return end
+	local returning = Pet.active()
+	if returning then
+		if S.buddy then S.buddy.model:Destroy(); S.buddy = nil end
+		attachBuddy(S, Pet.take())
+	end
+	if not S.buddy then return end
+	S.carry = S.release and S.releasePose and table.clone(S.releasePose) or nil
+	S.carryT = 0
+	stopRelease(S)
+	disconnectLoop(S)
+	stopFX(S)
+	stopSummon(S)
+	resetPupils(S)
+	S.look, S.gaze, S.throwing = nil, nil, nil
+
+	if returning then
+		local core = S.buddy.core
+		local spot = Pet.spot(S.rig, S.radius)
+		Pet.flash(core.Position, S.radius)
+		Pet.flash(spot, S.radius)
+		S.backFrom, S.pulsed = spot, false
+		S.ball, S.rot = S.rig.root.CFrame:PointToObjectSpace(spot), CF()
+		S.out, S.reach, S.rel, S.shift = nil, 0, 0, 0
+		setState(S, "return")
+		S.weld.C0 = S.weld.Part0.CFrame:ToObjectSpace(CF(spot))
+		S.buddy.model.Parent = workspace
+		playSound(core, "portal")
+	else
+		S.sky = findSky(S)
+		S.ball, S.rot = S.restTorso:PointToWorldSpace(S.sky), CF()
+		setState(S, "equip")
+		S.weld.Part0 = S.rig.j.Waist.child
+		S.weld.C0 = CF(S.sky)
+		startSummon(S)
+		S.buddy.model.Parent = workspace
+		playSound(S.buddy.core, "portal")
+		loopOn(S, "fly")
+	end
+
+	S.pre = RunService.PreSimulation:Connect(function(dt)
+		local ok, err = pcall(step, S, dt)
+		if not ok then warn("[Buddy]", err); hide(S) end
+	end)
+
+	S.shown = {}
+	RunService:BindToRenderStep("BuddyArms", Enum.RenderPriority.Camera.Value + 1, function()
+		for _, side in ipairs({ "Left", "Right" }) do
+			for _, n in ipairs({ "Shoulder", "Elbow", "Wrist" }) do
+				local part = S.rig.j[side .. n].child
+				if S.shown[part] == nil then S.shown[part] = part.LocalTransparencyModifier end
+				part.LocalTransparencyModifier = 0
+			end
+		end
+	end)
+end
+
+local function addFarLayer(buddy, R)
+	local core = buddy.core
+	if buddy.model:FindFirstChild("FarTile") then return end
+	local STEP, tiles = 30, {}
+	for y = 70, 640, STEP do
+		for x = 80, 650, STEP do
+			local nx, ny = (x - CX) / PR, (CY - y) / PR
+			local s = nx * nx + ny * ny
+			local pupil = inside(PUPIL_L, x, y) or inside(PUPIL_R, x, y)
+			local v = pupil and 235 or shade(x, y)
+			if s <= 0.9 and v > 50 then
+				local nz = math.sqrt(1 - s)
+				local n = V3(nx, ny, -nz)
+				local w = STEP / PR * R * 1.1 / math.max(nz, 0.55)
+				local p = newPart(buddy.model, V3(w, w, 0.06), Color3.fromRGB(v, v, v))
+				p.Name, p.Transparency = "FarTile", 1
+				weld(core, p, CFrame.lookAt(n * R * 1.03, n * R * 2))
+				table.insert(tiles, p)
+			end
+		end
+	end
+
+	local far = false
+	local conn = RunService.RenderStepped:Connect(function()
+		local cam = workspace.CurrentCamera
+		if not cam then return end
+		local now = (cam.CFrame.Position - core.Position).Magnitude > 7
+		if now ~= far then
+			far = now
+			for _, p in ipairs(tiles) do p.Transparency = now and 0 or 1 end
+		end
+	end)
+	core.Destroying:Connect(function() conn:Disconnect() end)
+end
+
+function attachBuddy(S, existing)
+	local buddy = existing or getBuddy(S.radius)
+	if session ~= S then buddy.model:Destroy() return false end
+	S.buddy = buddy
+		addFarLayer(buddy, S.radius)
+	S.grips = {}
+	for _, side in ipairs({ "Left", "Right" }) do
+		local name = side .. "GripAttachment"
+		local grip = buddy.core:FindFirstChild(name) or Instance.new("Attachment")
+		grip.Name, grip.Parent = name, buddy.core
+		S.grips[side] = grip
+	end
+	local waist = S.rig.j.Waist.child
+	S.weld = weld(waist, buddy.core, existing and waist.CFrame:ToObjectSpace(buddy.core.CFrame))
+	buddy.core.Anchored = false
+	return true
+end
+
+-- hai tay hạ xuống mượt, chạy riêng với Buddy
+local function releaseArms(S)
+	local from = table.clone(S.written)
+	local last = table.clone(from)
+	S.releasePose = last
+	table.clear(S.written)
+	local t = 0
+	S.release = RunService.PreSimulation:Connect(function(dt)
+		t += dt
+		local u = smooth(t / 0.55)
+		for name, cf in pairs(from) do
+			local obj = S.rig.j[name].obj
+			local base = obj.Transform
+			if base == last[name] then base = CF() end
+			last[name] = cf:Lerp(base, u)
+			obj.Transform = last[name]
+		end
+		if u >= 1 then
+			stopRelease(S)
+			if S.state == "off" then disconnectLoop(S) end
+		end
+	end)
+end
+
+-- chuyển Buddy đang cầm sang Workspace, rồi tạo sẵn Buddy mới cho lần sau
+local function handoff(S)
+	local throwing = S.throwing
+	local toPet = throwing or S.state == "return"
+	S.throwing = nil
+	stopSounds(S)
+	stopPlay(S)
+	S.playBlend = 0
+	S.state = "off"
+	if S.pre then S.pre:Disconnect() end
+	S.pre = nil
+	stopRelease(S)
+	stopFX(S)
+	resetPupils(S)
+
+	local old = S.buddy
+	local fade = {}
+	for _, d in ipairs(old.model:GetDescendants()) do
+		if d:IsA("BasePart") then fade[d] = d.LocalTransparencyModifier end
+	end
+	stopSummon(S)
+
+	local cf = old.core.CFrame
+	S.weld:Destroy() -- phải gỡ weld trước khi anchor, nếu không nhân vật bị đứng yên
+	old.core.Anchored = true
+	old.core.CFrame = cf
+	S.buddy, S.weld, S.eyes, S.centers, S.gaze = nil, nil, nil, nil, nil
+	S.shrunk, S.aLeft, S.aRight = false, 0, 0
+		if toPet then
+		if throwing and S.out then
+			Pet.throw(S, old, S.out)
+		else
+			Pet.follow(S, old)
+			releaseArms(S)
+		end
+		return
+	end
+
+	local ok, err = pcall(startDespawn, old, cf, fade, S.k, S.radius, S.rig.char, S.rig.root.Position)
+	if not ok then warn("[Buddy despawn]", err); old.model:Destroy() end
+	releaseArms(S)
+	attachBuddy(S)
+end
+
+local TOOL_URL = "https://github.com/lynguyen26031993-design/-u/raw/refs/heads/main/SilenceBuddy.rbxm"
+local TOOL_FILE = DIR .. "/SilenceBuddy.rbxm"
+
+local function loadBuddyTool()
+	local ok, result = pcall(function()
+		if not isfolder(DIR) then makefolder(DIR) end
+		if not isfile(TOOL_FILE) then
+			writefile(TOOL_FILE, game:HttpGet(TOOL_URL))
+		end
+		local getAsset = getcustomasset or getsynasset
+		local tool
+		for _, obj in ipairs(game:GetObjects(getAsset(TOOL_FILE))) do
+			local found = obj:IsA("Tool") and obj or obj:FindFirstChildWhichIsA("Tool", true)
+			if found and not tool then
+				tool = found
+				if tool ~= obj then tool.Parent = nil; obj:Destroy() end
+			else
+				obj:Destroy()
+			end
+		end
+		return assert(tool, "file không có Tool")
+	end)
+
+	if not ok then
+		warn("[Buddy] Không load được tool:", result)
+		pcall(delfile, TOOL_FILE) -- xóa file lỗi để lần sau tải lại
+		return nil
+	end
+
+	-- part trong tool không được neo hay va chạm, nếu không nhân vật bị kẹt
+	for _, d in ipairs(result:GetDescendants()) do
+		if d:IsA("BasePart") then
+			d.Anchored, d.CanCollide, d.Massless = false, false, true
+		end
+	end
+	return result
+end
+
+local function setup(char)
+	destroySession()
+	local rig = getRig(char)
+	if not rig or not alive or player.Character ~= char then return end
+
+	local j = rig.j
+	local armLen = (j.RightShoulder.c1:Inverse() * j.RightElbow.c0).Position.Magnitude
+		+ ((j.RightElbow.c1:Inverse() * j.RightWrist.c0).Position
+		+ j.RightWrist.c1:Inverse().Position).Magnitude
+	local k = clamp(armLen / 1.5, 0.65, 1.6)
+
+	local S = { rig = rig, k = k, radius = 0.8 * k, state = "off", t = 0, clock = 0,
+		conns = {}, written = {}, nextBlink = 2, glance = Vector2.zero }
+	session = S
+
+	local sj, ej, wj = j.RightShoulder, j.RightElbow, j.RightWrist
+	S.restTorso = j.Root.c0 * j.Root.c1:Inverse() * j.Waist.c0 * j.Waist.c1:Inverse()
+	local n = contactDir(1)
+	local offset = n * (S.radius + wj.child.Size.X / 2 - 0.02)
+		+ handRotation(1, n, V3(0, 0, -1)) * wj.c1.Position
+	local shoulder = sj.c0.Position
+	local reach = ((sj.c1:Inverse() * ej.c0).Position
+		+ ANG(rad(30), 0, 0) * (ej.c1:Inverse() * wj.c0).Position).Magnitude
+	S.reachLen = reach
+
+	local holdY = shoulder.Y + 0.05
+	local dx = offset.X - shoulder.X
+	local dy = holdY + offset.Y - shoulder.Y
+	local forwardSq = reach ^ 2 - dx ^ 2 - dy ^ 2
+	if forwardSq < 0.36 then
+		holdY = shoulder.Y - offset.Y
+		forwardSq = math.max(reach ^ 2 - dx ^ 2, 0.2)
+	end
+	S.hold = V3(0, holdY, shoulder.Z - math.sqrt(forwardSq) - offset.Z)
+
+	local LIFT = 1 -- 1 = ngang đầu, 0 = độ cao cũ
+	local headY = (j.Neck.c0 * j.Neck.c1:Inverse()).Position.Y
+	local maxY = shoulder.Y - offset.Y + math.abs(holdY + offset.Y - shoulder.Y)
+	S.raised = V3(0, math.min(lerp(holdY, headY, LIFT), maxY), S.hold.Z)
+
+	if not attachBuddy(S) then return end
+
+	local backpack = player:WaitForChild("Backpack", 5)
+	if not backpack or session ~= S then return end
+		local tool = loadBuddyTool()
+	if session ~= S then
+		if tool then tool:Destroy() end
+		return
+	end
+	if not tool then -- dự phòng khi tải lỗi
+		tool = Instance.new("Tool")
+		tool.Name, tool.RequiresHandle = "Buddy", false
+	end
+	tool.CanBeDropped = false
+	if not tool:FindFirstChild("Handle") then tool.RequiresHandle = false end
+	S.tool = tool
+	tool.TextureId = "rbxassetid://139523400431295" 
+
+	table.insert(S.conns, tool.Equipped:Connect(function() start(S) end))
+	table.insert(S.conns, tool.Unequipped:Connect(function()
+		if S.state == "off" or not S.buddy then return end
+		handoff(S)
+	end))
+		-- animation hắc ám: chỉ chạy khi bấm InspectButton và đang cầm Buddy
+	local function darkEnergy()
+		if tool.Parent ~= rig.char then return end -- không cầm Buddy
+		if S.state ~= "idle" and S.state ~= "play" then return end
+		stopPlay(S, true)
+		setState(S, "channel")
+		startFX(S)
+	end
+	
+		local tapId = 0
+	local function inspect()
+		if tool.Parent ~= rig.char or (S.state ~= "idle" and S.state ~= "play") then return end
+		local now = os.clock()
+		tapId += 1
+		if now - (S.lastTap or 0) <= Pet.CFG.tap then
+			S.lastTap, S.throwing = 0, true
+			rig.hum:UnequipTools()
+			return
+		end
+		S.lastTap = now
+		local id = tapId
+		task.delay(Pet.CFG.tap, function()
+			if id == tapId and session == S then darkEnergy() end
+		end)
+	end
+
+	local gui = player:WaitForChild("PlayerGui")
+
+	local function hookInspect(btn)
+		if btn.Name ~= "InspectButton" or not btn:IsA("GuiButton") then return end
+		local buttons = btn.Parent
+		local frame = buttons and buttons.Parent
+		local main = frame and frame.Parent
+		if not (main and buttons.Name == "MobileButtons" and frame.Name == "MainFrame"
+			and main.Name == "MainUI") then return end
+
+		table.insert(S.conns, btn.MouseButton1Down:Connect(function()
+			if btn.Visible then inspect() end
+		end))
+	end
+
+	for _, d in ipairs(gui:GetDescendants()) do hookInspect(d) end
+	table.insert(S.conns, gui.DescendantAdded:Connect(hookInspect)) -- UI load trễ hoặc tạo lại
+		-- chạm / click bất cứ đâu: chơi special idle ngay, bấm lại thì làm lại từ đầu
+	local UIS = game:GetService("UserInputService")
+	local presses = {}
+
+	local function isPress(input)
+		return input.UserInputType == Enum.UserInputType.Touch
+			or input.UserInputType == Enum.UserInputType.MouseButton1
+	end
+
+	table.insert(S.conns, UIS.InputBegan:Connect(function(input)
+		if isPress(input) then
+			presses[input] = { time = os.clock(), pos = input.Position }
+		end
+	end))
+
+	table.insert(S.conns, UIS.InputEnded:Connect(function(input)
+		local press = presses[input]
+		presses[input] = nil
+		if not press then return end
+				if os.clock() - (S.lastTap or 0) < 0.5 then return end
+		-- bỏ qua giữ lâu và vuốt (joystick, xoay camera)
+		if os.clock() - press.time > 0.3 or (input.Position - press.pos).Magnitude > 15 then return end
+		if tool.Parent ~= rig.char then return end
+		if S.state ~= "idle" and S.state ~= "play" then return end
+		stopPlay(S, true) -- xúc tu đang ra thì rút nhanh
+		setState(S, "play")
+	end))
+		table.insert(S.conns, rig.hum.Died:Connect(function() Pet.destroy(); hide(S) end))
+	table.insert(S.conns, tool.Destroying:Connect(Pet.destroy))
+	tool.Parent = backpack
+end
+
+table.insert(connections, player.CharacterAdded:Connect(function(char)
+	task.wait(0.3)
+	setup(char)
+end))
+table.insert(connections, player.CharacterRemoving:Connect(destroySession))
+
+env.__BuddyCleanup = function()
+	alive = false
+	for _, c in ipairs(connections) do c:Disconnect() end
+	destroySession()
+	for _, kill in pairs(table.clone(despawning)) do kill() end
+end
+
+if player.Character then task.spawn(setup, player.Character) end
