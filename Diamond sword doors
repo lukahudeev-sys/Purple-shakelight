@@ -1,0 +1,105 @@
+-- Minecraft Diamond Sword (FIXED — теперь реально выдаёт меч)
+
+local TweenService   = game:GetService("TweenService")
+local RunService     = game:GetService("RunService")
+local Debris         = game:GetService("Debris")
+local Players        = game:GetService("Players")
+local ContentProvider = game:GetService("ContentProvider")
+
+local LocalPlayer = Players.LocalPlayer
+local Character = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+local Humanoid = Character:WaitForChild("Humanoid")
+local HumanoidRootPart = Character:WaitForChild("HumanoidRootPart")
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+-- Sound
+local Sound = Instance.new("Sound")
+Sound.SoundId = "rbxassetid://110759973418316"
+Sound.Volume = 3
+Sound.Parent = HumanoidRootPart
+
+task.spawn(function()
+    ContentProvider:PreloadAsync({ Sound })
+end)
+
+-- GUI
+local SpearFX = Instance.new("ScreenGui")
+SpearFX.Name = "SpearFX"
+SpearFX.ResetOnSpawn = false
+SpearFX.IgnoreGuiInset = true
+SpearFX.Parent = PlayerGui
+
+-- Загружаем ассет
+local AssetObjects = game:GetObjects("rbxassetid://14867566912")
+
+-- Превращаем любой загруженный объект в Tool с Handle
+local function ensureToolFrom(inst)
+    if inst:IsA("Tool") then
+        return inst
+    end
+
+    if inst:IsA("Model") or inst:IsA("Folder") then
+        -- Если внутри уже есть Tool — берём его
+        local innerTool = inst:FindFirstChildOfClass("Tool")
+        if innerTool then
+            return innerTool
+        end
+
+        -- Иначе собираем Tool из частей
+        local hasPart = false
+        for _, d in ipairs(inst:GetDescendants()) do
+            if d:IsA("BasePart") then hasPart = true; break end
+        end
+        if not hasPart then return nil end
+
+        local t = Instance.new("Tool")
+        t.Name = "DiamondSword"
+        t.RequiresHandle = true
+        t.CanBeDropped = false
+
+        for _, c in ipairs(inst:GetChildren()) do
+            c.Parent = t
+        end
+
+        -- Требуется часть с именем "Handle"
+        if not t:FindFirstChild("Handle") then
+            for _, d in ipairs(t:GetDescendants()) do
+                if d:IsA("BasePart") then
+                    d.Name = "Handle"
+                    break
+                end
+            end
+        end
+        return t
+    end
+
+    -- Если сам объект — BasePart, оборачиваем его в Tool
+    if inst:IsA("BasePart") then
+        local t = Instance.new("Tool")
+        t.Name = "DiamondSword"
+        t.RequiresHandle = true
+        t.CanBeDropped = false
+        inst.Name = "Handle"
+        inst.Parent = t
+        return t
+    end
+
+    return nil
+end
+
+local SwordTool = nil
+for _, LoadedObject in ipairs(AssetObjects) do
+    SwordTool = ensureToolFrom(LoadedObject)
+    if SwordTool then break end
+end
+
+if not SwordTool then
+    warn("[Sword] Model không có Part")
+    return
+end
+
+-- ВЫДАЁМ МЕЧ ИГРОКУ
+local Backpack = LocalPlayer:WaitForChild("Backpack")
+SwordTool.Parent = Backpack
+
+print("[Sword] Меч выдан в Backpack")
